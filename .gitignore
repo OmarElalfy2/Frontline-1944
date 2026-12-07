@@ -1,5 +1,6 @@
 # Build directories
 build/
+build-*/
 out/
 cmake-build-*/
 
@@ -18,6 +19,8 @@ cmake-build-*/
 
 # CMake generated files
 CMakeCache.txt
+CMakeUserPresets.json
+compile_commands.json
 CMakeFiles/
 cmake_install.cmake
 Makefile
@@ -35,6 +38,7 @@ Makefile
 *.vcxproj
 *.vcxproj.filters
 *.swp
+*.tmp
 *~
 
 # OS files

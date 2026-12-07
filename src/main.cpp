@@ -9,6 +9,7 @@
 #include "shader.h"
 
 #include <cstddef>
+#include <filesystem>
 #include <iostream>
 
 namespace {
@@ -43,10 +44,10 @@ void framebufferSizeCallback(GLFWwindow* window, int width, int height)
     }
 }
 
-void processInput(GLFWwindow* window)
+void keyCallback(GLFWwindow* window, int key, int /*scancode*/, int action, int /*mods*/)
 {
     // Close the window when the Escape key is pressed.
-    if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
+    if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
     {
         glfwSetWindowShouldClose(window, GLFW_TRUE);
     }
@@ -81,7 +82,7 @@ void createColoredMeshBuffers(const float* vertices, std::size_t byteSize, GLuin
 
 } // namespace
 
-int main()
+int main(int argc, char* argv[])
 {
     // 1. Initialize GLFW and request an OpenGL 3.3 Core Profile context.
     glfwSetErrorCallback(glfwErrorCallback);
@@ -110,11 +111,6 @@ int main()
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1); // Enable VSync to cap frame rate to the monitor refresh rate.
 
-    WindowState windowState{};
-    glfwGetFramebufferSize(window, &windowState.width, &windowState.height);
-    glfwSetWindowUserPointer(window, &windowState);
-    glfwSetFramebufferSizeCallback(window, framebufferSizeCallback);
-
     // 3. Initialize GLAD to load OpenGL 3.3 function pointers from the GPU driver.
     if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)))
     {
@@ -123,14 +119,24 @@ int main()
         glfwTerminate();
         return 1;
     }
+    std::cout << "OpenGL " << glGetString(GL_VERSION) << " | " << glGetString(GL_RENDERER) << '\n';
 
+    WindowState windowState{};
+    glfwGetFramebufferSize(window, &windowState.width, &windowState.height);
     glViewport(0, 0, windowState.width, windowState.height);
+    glfwSetWindowUserPointer(window, &windowState);
+    glfwSetFramebufferSizeCallback(window, framebufferSizeCallback);
+    glfwSetKeyCallback(window, keyCallback);
 
     // Enable depth testing (Z-buffer) so closer 3D faces properly occlude farther ones.
     glEnable(GL_DEPTH_TEST);
 
     // 4. Load and link our vertex and fragment shaders.
-    GLuint shaderProgram = createShaderProgram("shaders/basic.vert", "shaders/basic.frag");
+    // CMake places shaders beside the executable. Use its launch path even if the
+    // terminal or IDE has a different working directory.
+    const std::filesystem::path executablePath = argc > 0 ? argv[0] : "";
+    const auto shaderDirectory = executablePath.parent_path() / "shaders";
+    const GLuint shaderProgram = createShaderProgram(shaderDirectory / "basic.vert", shaderDirectory / "basic.frag");
     if (shaderProgram == 0)
     {
         glfwDestroyWindow(window);
@@ -139,16 +145,17 @@ int main()
     }
 
     // 5. Define vertex data using a muted WWII military-style color palette.
-    // Flat ground plane at y = 0.0 (two triangles covering [-10, 10] in X and Z).
+    // Two triangles cover the ground at y = 0. Vertices run counterclockwise
+    // when seen from above, just as each cube face does when seen from outside.
     const float groundVertices[] = {
         // Position (x, y, z)      // Color (muted field olive-brown)
         -10.0f, 0.0f, -10.0f,      0.24f, 0.27f, 0.20f,
-         10.0f, 0.0f, -10.0f,      0.24f, 0.27f, 0.20f,
          10.0f, 0.0f,  10.0f,      0.24f, 0.27f, 0.20f,
+         10.0f, 0.0f, -10.0f,      0.24f, 0.27f, 0.20f,
 
         -10.0f, 0.0f, -10.0f,      0.24f, 0.27f, 0.20f,
-         10.0f, 0.0f,  10.0f,      0.24f, 0.27f, 0.20f,
-        -10.0f, 0.0f,  10.0f,      0.24f, 0.27f, 0.20f
+        -10.0f, 0.0f,  10.0f,      0.24f, 0.27f, 0.20f,
+         10.0f, 0.0f,  10.0f,      0.24f, 0.27f, 0.20f
     };
 
     // Unit cube centered at the origin, with distinct muted tones per face
@@ -156,11 +163,11 @@ int main()
     const float cubeVertices[] = {
         // Back face (dark olive drab)
         -0.5f, -0.5f, -0.5f,       0.27f, 0.31f, 0.22f,
+         0.5f,  0.5f, -0.5f,       0.27f, 0.31f, 0.22f,
          0.5f, -0.5f, -0.5f,       0.27f, 0.31f, 0.22f,
          0.5f,  0.5f, -0.5f,       0.27f, 0.31f, 0.22f,
-         0.5f,  0.5f, -0.5f,       0.27f, 0.31f, 0.22f,
-        -0.5f,  0.5f, -0.5f,       0.27f, 0.31f, 0.22f,
         -0.5f, -0.5f, -0.5f,       0.27f, 0.31f, 0.22f,
+        -0.5f,  0.5f, -0.5f,       0.27f, 0.31f, 0.22f,
 
         // Front face (standard olive drab)
         -0.5f, -0.5f,  0.5f,       0.38f, 0.43f, 0.30f,
@@ -180,11 +187,11 @@ int main()
 
         // Right face (gunmetal slate)
          0.5f,  0.5f,  0.5f,       0.33f, 0.36f, 0.34f,
+         0.5f, -0.5f, -0.5f,       0.33f, 0.36f, 0.34f,
          0.5f,  0.5f, -0.5f,       0.33f, 0.36f, 0.34f,
          0.5f, -0.5f, -0.5f,       0.33f, 0.36f, 0.34f,
-         0.5f, -0.5f, -0.5f,       0.33f, 0.36f, 0.34f,
-         0.5f, -0.5f,  0.5f,       0.33f, 0.36f, 0.34f,
          0.5f,  0.5f,  0.5f,       0.33f, 0.36f, 0.34f,
+         0.5f, -0.5f,  0.5f,       0.33f, 0.36f, 0.34f,
 
         // Bottom face (dark earth)
         -0.5f, -0.5f, -0.5f,       0.20f, 0.20f, 0.17f,
@@ -196,11 +203,11 @@ int main()
 
         // Top face (light field khaki)
         -0.5f,  0.5f, -0.5f,       0.54f, 0.52f, 0.40f,
+         0.5f,  0.5f,  0.5f,       0.54f, 0.52f, 0.40f,
          0.5f,  0.5f, -0.5f,       0.54f, 0.52f, 0.40f,
          0.5f,  0.5f,  0.5f,       0.54f, 0.52f, 0.40f,
-         0.5f,  0.5f,  0.5f,       0.54f, 0.52f, 0.40f,
-        -0.5f,  0.5f,  0.5f,       0.54f, 0.52f, 0.40f,
-        -0.5f,  0.5f, -0.5f,       0.54f, 0.52f, 0.40f
+        -0.5f,  0.5f, -0.5f,       0.54f, 0.52f, 0.40f,
+        -0.5f,  0.5f,  0.5f,       0.54f, 0.52f, 0.40f
     };
 
     GLuint groundVao = 0;
@@ -218,62 +225,52 @@ int main()
 
     // Static camera positioned diagonally above the ground looking toward the cube.
     const glm::mat4 viewMatrix = glm::lookAt(
-        glm::vec3(2.8f, 2.2f, 4.2f), // Camera position in world space
-        glm::vec3(0.0f, 0.9f, 0.0f), // Target point (center of the cube)
+        glm::vec3(2.8f, 2.6f, 3.8f), // See the front, right, and top faces.
+        glm::vec3(0.0f, 0.8f, 0.0f), // Aim slightly below the cube's center.
         glm::vec3(0.0f, 1.0f, 0.0f)  // World up vector
     );
 
     // Ground stays at the world origin (y = 0.0).
     const glm::mat4 groundModel = glm::mat4(1.0f);
 
-    // Position the cube clearly above the ground plane (bottom at y = 0.5, center at y = 1.0)
-    // and angle it slightly so multiple faces are visible from the static camera.
-    glm::mat4 cubeModel = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-    cubeModel = glm::rotate(cubeModel, glm::radians(25.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    // The unit cube extends half a unit from its center, so its bottom sits at y = 0.5.
+    const glm::mat4 cubeModel = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+
+    glUseProgram(shaderProgram);
+    glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(viewMatrix));
+    glClearColor(0.20f, 0.24f, 0.27f, 1.0f);
 
     // 6. Main render loop.
     while (!glfwWindowShouldClose(window))
     {
-        processInput(window);
-
-        // Clear the screen with a muted overcast wartime sky color and reset the depth buffer.
-        glClearColor(0.20f, 0.24f, 0.27f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-        // Skip projection math if the window is minimized (height == 0).
-        if (windowState.width > 0 && windowState.height > 0)
+        // A minimized window can have zero pixels. Sleep until the next event
+        // so we avoid dividing by zero or rendering frames that nobody can see.
+        if (glfwGetWindowAttrib(window, GLFW_ICONIFIED) || windowState.width == 0 || windowState.height == 0)
         {
-            const float aspectRatio = static_cast<float>(windowState.width) /
-                                      static_cast<float>(windowState.height);
-            const glm::mat4 projectionMatrix = glm::perspective(
-                glm::radians(60.0f), // Vertical field of view
-                aspectRatio,         // Aspect ratio matches current framebuffer
-                0.1f,                // Near clipping plane
-                100.0f               // Far clipping plane
-            );
-
-            glUseProgram(shaderProgram);
-            glUniformMatrix4fv(viewLoc, 1, GL_FALSE, glm::value_ptr(viewMatrix));
-            glUniformMatrix4fv(projectionLoc, 1, GL_FALSE, glm::value_ptr(projectionMatrix));
-
-            // Draw the flat ground plane.
-            glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(groundModel));
-            glBindVertexArray(groundVao);
-            glDrawArrays(GL_TRIANGLES, 0, 6);
-
-            // Draw the 3D cube above the ground.
-            glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(cubeModel));
-            glBindVertexArray(cubeVao);
-            glDrawArrays(GL_TRIANGLES, 0, 36);
-
-            glBindVertexArray(0);
+            glfwWaitEvents();
+            continue;
         }
+
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        const float aspectRatio = static_cast<float>(windowState.width) / windowState.height;
+        const glm::mat4 projectionMatrix = glm::perspective(glm::radians(48.0f), aspectRatio, 0.1f, 100.0f);
+        glUniformMatrix4fv(projectionLoc, 1, GL_FALSE, glm::value_ptr(projectionMatrix));
+
+        // Each mesh uses the same camera and projection but has its own model matrix.
+        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(groundModel));
+        glBindVertexArray(groundVao);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+
+        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(cubeModel));
+        glBindVertexArray(cubeVao);
+        glDrawArrays(GL_TRIANGLES, 0, 36);
 
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
 
     // 7. Clean up all GPU and windowing resources before exiting.
+    glUseProgram(0);
     glDeleteVertexArrays(1, &cubeVao);
     glDeleteBuffers(1, &cubeVbo);
     glDeleteVertexArrays(1, &groundVao);

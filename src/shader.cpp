@@ -3,11 +3,12 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <string>
 
 namespace {
 
 // Reads an entire text file into a std::string.
-bool readFileToString(const std::string& filePath, std::string& outSource)
+bool readFileToString(const std::filesystem::path& filePath, std::string& outSource)
 {
     std::ifstream file(filePath);
     if (!file.is_open())
@@ -24,7 +25,7 @@ bool readFileToString(const std::string& filePath, std::string& outSource)
 
 // Compiles a single GLSL shader stage (GL_VERTEX_SHADER or GL_FRAGMENT_SHADER).
 // Returns 0 if compilation fails.
-GLuint compileShader(GLenum shaderType, const std::string& source, const std::string& label)
+GLuint compileShader(GLenum shaderType, const std::string& source, const std::filesystem::path& label)
 {
     GLuint shader = glCreateShader(shaderType);
     const char* sourcePtr = source.c_str();
@@ -47,7 +48,7 @@ GLuint compileShader(GLenum shaderType, const std::string& source, const std::st
 
 } // namespace
 
-GLuint createShaderProgram(const std::string& vertexPath, const std::string& fragmentPath)
+GLuint createShaderProgram(const std::filesystem::path& vertexPath, const std::filesystem::path& fragmentPath)
 {
     std::string vertexSource;
     std::string fragmentSource;
