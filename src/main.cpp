@@ -16,6 +16,7 @@
 #include "props.h"
 #include "scenery.h"
 #include "world_models.h"
+#include "world_scale.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -27,8 +28,8 @@
 const int WIDTH = 1280;
 const int HEIGHT = 720;
 
-const unsigned int SHADOW_WIDTH = 2048;
-const unsigned int SHADOW_HEIGHT = 2048;
+const unsigned int SHADOW_WIDTH = 4096;
+const unsigned int SHADOW_HEIGHT = 4096;
 
 struct HousePlacement
 {
@@ -87,8 +88,10 @@ MaterialMaps loadMaterial(const std::string& name)
 void setMatrix(
     unsigned int id,
     const char* name,
-    const glm::mat4& value)
+    const glm::mat4& unscaledMatrix)
 {
+    const glm::mat4 value = scaleWorldUniform(name, unscaledMatrix);
+
     glUniformMatrix4fv(
         glGetUniformLocation(id, name),
         1, GL_FALSE, glm::value_ptr(value)
@@ -341,6 +344,7 @@ int main()
         );
 
         Scenery scenery(
+            groundMaterial.diffuse,
             grassMaterial.diffuse,
             barkMaterial.diffuse,
             leafMaterial.diffuse,
@@ -367,7 +371,7 @@ int main()
         const glm::mat4 churchModel =
             glm::translate(
                 glm::mat4(1.0f),
-                glm::vec3(0, 0, -15)
+                glm::vec3(0, 0, -21.0f)
             );
 
         const glm::mat4 fountainModel =
@@ -481,9 +485,7 @@ int main()
         float normalStrength = 1.0f;
 
         glm::mat4 lightProjection =
-            glm::ortho(
-                -32.0f, 32.0f,
-                -32.0f, 32.0f,
+            glm::ortho(-44.0f, 44.0f, -44.0f, 44.0f,
                 1.0f, 110.0f
             );
 
@@ -618,8 +620,7 @@ int main()
 
         Camera camera;
 
-        camera.position =
-            glm::vec3(0, 1.7f, 16);
+        camera.position = glm::vec3((0.0f) * WORLD_SCALE, 1.7f, (23.0f) * WORLD_SCALE);
 
         glfwSetInputMode(
             window,
@@ -769,7 +770,7 @@ int main()
                 glm::perspective(
                     glm::radians(70.0f),
                     static_cast<float>(width) / height,
-                    0.1f, 150.0f
+                    0.1f, (150.0f * WORLD_SCALE)
                 );
 
             // =================================

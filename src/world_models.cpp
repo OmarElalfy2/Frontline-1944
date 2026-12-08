@@ -1,4 +1,5 @@
 #include "world_models.h"
+#include "world_scale.h"
 #include "texture.h"
 #include <glad/gl.h>
 #include <glm/glm.hpp>
@@ -149,7 +150,7 @@ public:
         glm::vec3 extent=glm::max(high-low,glm::vec3(.0001f)); glm::vec3 ratios=target/extent;
         float scale=std::min({ratios.x,ratios.y,ratios.z});
         glm::vec3 center((low.x+high.x)*.5f,low.y,(low.z+high.z)*.5f);
-        auto mat=glm::translate(glm::mat4(1),pos);mat=glm::rotate(mat,glm::radians(yaw),glm::vec3(0,1,0));mat=glm::scale(mat,glm::vec3(scale));return glm::translate(mat,-center);
+        auto mat=glm::translate(glm::mat4(1),pos);mat=glm::rotate(mat,glm::radians(yaw),glm::vec3(0,1,0));mat=glm::scale(mat,glm::vec3(scale));return scaleWorldModel(glm::translate(mat,-center));
     }
     void render(GLuint shader,const glm::mat4& matrix,bool depth)const {
         glUniformMatrix4fv(glGetUniformLocation(shader,"model"),1,GL_FALSE,glm::value_ptr(matrix));
@@ -182,17 +183,129 @@ WorldModels::WorldModels():impl(std::make_unique<Impl>()) {
         catch(const std::exception& e){std::cerr<<"World model skipped ("<<key<<"): "<<e.what()<<'\n';}
     }
     auto add=[&](std::string key,glm::vec3 p,float yaw,glm::vec3 size){if(has(key))impl->placements.push_back({key,p,yaw,size});};
-    if(has("house_ww2")||has("house_old")) {
+
+    // TASK_24_VILLAGE_LAYOUT
+
+    auto house = [&](glm::vec3 position,
+                     float yaw,
+                     bool damaged,
+                     glm::vec3 dimensions)
+    {
+        std::string key =
+            damaged ? "house_ww2" : "house_old";
+
+        if (!has(key))
+            key = has("house_ww2")
+                ? "house_ww2"
+                : "house_old";
+
+        add(key, position, yaw, dimensions);
+    };
+
+    if (has("house_ww2") || has("house_old"))
+    {
         active.insert("houses");
-        for(int side:{-1,1})for(int i=0;i<3;++i){std::string key=((i+(side>0))%2)?"house_old":"house_ww2";if(!has(key))key=has("house_ww2")?"house_ww2":"house_old";add(key,{12.f*side,0.f,-10.f+10.f*i},side<0?90.f:-90.f,{7.5f,8.0f,6.5f});}
+
+        // Eight outer buildings.
+        for (int side : {-1, 1})
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                float x = 21.5f * side;
+                float z = -18.0f + 12.0f * i;
+
+                float yaw =
+                    side < 0 ? 90.0f : -90.0f;
+
+                bool damaged =
+                    (i + (side > 0)) % 2 == 0;
+
+                house(
+                    {x, 0, z},
+                    yaw,
+                    damaged,
+                    {9.2f, 10.0f, 8.0f}
+                );
+            }
+        }
+
+        // Four inner buildings.
+        // Create narrow streets and alleys.
+        for (int side : {-1, 1})
+        {
+            for (int row : {-1, 1})
+            {
+                house(
+                    {9.5f * side, 0, 14.0f * row},
+                    side < 0 ? 90.0f : -90.0f,
+                    side == row,
+                    {8.4f, 9.5f, 7.2f}
+                );
+            }
+        }
     }
-    add("church",{0,0,-15},0,{8.2f,13.f,7.8f});
-    add("fountain",{0,0,0},0,{4.7f,3.1f,4.7f});
-    // Crates are placed in small groups, rather than intersecting old boxes.
-    for(auto p:std::vector<glm::vec3>{{-7.8f,0,8},{-6.6f,0,8},{7.5f,0,-6.5f},{6.2f,0,-6.5f},{-4.8f,0,-13},{-6,0,-13},{7.4f,0,9.5f},{6.3f,0,9.5f}})add("crate",p,12.f,{1.1f,1.05f,1.05f});
-    // The Poly Haven model is a collection, not one individual barrel.
-    add("barrels",{-7,0,-3},15,{2.2f,1.3f,1.7f});add("barrels",{7,0,2.7f},-25,{2.2f,1.3f,1.7f});add("barrels",{-7.3f,0,12},80,{2.2f,1.3f,1.7f});add("barrels",{5.2f,0,-12},-50,{2.2f,1.3f,1.7f});
-    add("rubble",{-9,0,-5},25,{2.6f,0.8f,2.0f});add("rubble",{8.5f,0,6},125,{2.1f,0.8f,1.8f});
+
+    // Main village landmarks.
+    add(
+        "church",
+        {0, 0, -21.0f},
+        0,
+        {9.5f, 15.0f, 9.0f}
+    );
+
+    add(
+        "fountain",
+        {0, 0, 0},
+        0,
+        {4.7f, 3.1f, 4.7f}
+    );
+
+    // Military supply crates.
+    for (auto p : std::vector<glm::vec3>{
+        {-16, 0, -12},
+        {-16, 0, -10.8f},
+        {16, 0, 12},
+        {16, 0, 13.2f},
+        {-5, 0, -8},
+        {5, 0, 8},
+        {-16, 0, 13},
+        {16, 0, -13}
+    })
+    {
+        add(
+            "crate",
+            p,
+            12.0f,
+            {1.35f, 1.0f, 1.0f}
+        );
+    }
+
+    // Barrel groups along the side streets.
+    add("barrels", {-16,0,-1}, 15,
+        {2.2f,1.3f,1.7f});
+
+    add("barrels", {16,0,1}, -25,
+        {2.2f,1.3f,1.7f});
+
+    add("barrels", {-3.8f,0,17}, 80,
+        {2.2f,1.3f,1.7f});
+
+    add("barrels", {3.8f,0,-16}, -50,
+        {2.2f,1.3f,1.7f});
+
+    // Battlefield debris.
+    add("rubble", {-16,0,-19}, 25,
+        {2.6f,0.8f,2.0f});
+
+    add("rubble", {16,0,19}, 125,
+        {2.1f,0.8f,1.8f});
+
+    add("rubble", {-16,0,5}, 60,
+        {2.4f,0.75f,1.8f});
+
+    add("rubble", {16,0,-5}, 30,
+        {2.4f,0.75f,1.8f});
+
     std::cout<<"Imported environment placements: "<<impl->placements.size()<<'\n';
 }
 WorldModels::~WorldModels()=default;
