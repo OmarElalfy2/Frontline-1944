@@ -208,6 +208,100 @@ vec3 compressHighlights(vec3 color)
 // MAIN LIGHTING
 // =========================================
 
+
+// TASK_26_ATMOSPHERE
+
+uniform sampler2D fogSkyTexture;
+
+const float FOG_START = 20.0;
+const float FOG_DENSITY = 0.022;
+
+// Read the existing HDR sky near the horizon.
+vec3 getFogColor(vec3 direction)
+{
+    vec3 ray = normalize(
+        vec3(direction.x, 0.025, direction.z)
+    );
+
+    vec2 uv = vec2(
+        atan(ray.z, ray.x) /
+            (2.0 * PI) + 0.5,
+
+        asin(clamp(ray.y, -1.0, 1.0)) /
+            PI + 0.5
+    );
+
+    vec3 skyHDR = textureLod(
+        fogSkyTexture,
+        uv,
+        0.0
+    ).rgb;
+
+    // Match the current sky exposure.
+    vec3 skyColor =
+        vec3(1.0) - exp(-skyHDR);
+
+    return skyColor;
+}
+
+// Exponential squared distance fog.
+vec3 applyAtmosphericFog(
+    vec3 color,
+    vec3 worldPosition)
+{
+    vec3 direction =
+        worldPosition - cameraPosition;
+
+    float distanceToCamera =
+        length(direction);
+
+    float fogDistance = max(
+        distanceToCamera - FOG_START,
+        0.0
+    );
+
+    float amount =
+        fogDistance * FOG_DENSITY;
+
+    float fogFactor =
+        1.0 - exp(-amount * amount);
+
+    return mix(
+        color,
+        getFogColor(direction),
+        fogFactor
+    );
+}
+
+
+vec3 gradeAtmosphere(vec3 color)
+{
+    // Slightly desaturated wartime palette.
+    float luminance = dot(
+        color,
+        vec3(0.2126, 0.7152, 0.0722)
+    );
+
+    color = mix(
+        color,
+        vec3(luminance),
+        0.12
+    );
+
+    // Subtle warm highlights.
+    color *= vec3(
+        1.025,
+        1.0,
+        0.97
+    );
+
+    // Gentle contrast adjustment.
+    color =
+        (color - 0.5) * 1.04 + 0.5;
+
+    return clamp(color, 0.0, 1.0);
+}
+
 void main()
 {
     vec4 sampleColor = vec4(1.0);
@@ -323,7 +417,12 @@ void main()
     );
 
     // Convert back to display color space.
+    color = applyAtmosphericFog(
+        color,
+        WorldPosition
+    );
+
     color = pow(color,vec3(1.0/2.2));
 
-    FragColor = vec4(color,1.0);
+    FragColor = vec4(gradeAtmosphere(color), 1.0);
 }

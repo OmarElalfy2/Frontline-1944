@@ -506,6 +506,15 @@ int main()
         setInt(shader.ID, "roughnessTexture", 2);
         setInt(shader.ID, "shadowMap", 3);
 
+        // Share the existing HDR sky texture
+        // with the atmospheric fog shader.
+        setInt(shader.ID, "fogSkyTexture", 4);
+
+        glActiveTexture(GL_TEXTURE4);
+        glBindTexture(GL_TEXTURE_2D, skyTexture);
+        glActiveTexture(GL_TEXTURE0);
+
+
         setVector(
             shader.ID, "sunDirection", sunDirection
         );
