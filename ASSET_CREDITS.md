@@ -13,3 +13,5 @@ Maps: Diffuse, Normal (OpenGL), Roughness
 | Roof | https://polyhaven.com/a/clay_roof_tiles |
 | Plaster | https://polyhaven.com/a/worn_plaster_wall |
 
+
+Wood: https://polyhaven.com/a/weathered_planks (CC0)

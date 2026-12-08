@@ -6,7 +6,22 @@ out vec4 FragColor;
 
 uniform sampler2D diffuseTexture;
 
+uniform vec3 tint;
+uniform bool useTexture;
+
 void main()
 {
-    FragColor = texture(diffuseTexture, TexCoord);
+    vec4 baseColor = vec4(1.0);
+
+    if (useTexture)
+    {
+        baseColor = texture(
+            diffuseTexture, TexCoord
+        );
+    }
+
+    FragColor = vec4(
+        baseColor.rgb * tint,
+        baseColor.a
+    );
 }

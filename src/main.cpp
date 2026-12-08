@@ -11,16 +11,15 @@
 #include "texture.h"
 #include "ground.h"
 #include "camera.h"
+#include "house.h"
 
 #include <iostream>
 #include <stdexcept>
 #include <algorithm>
 
-// Window dimensions
 const int WIDTH = 1280;
 const int HEIGHT = 720;
 
-// Framebuffer resize callback
 void framebufferSizeCallback(
     GLFWwindow* window, int width, int height)
 {
@@ -36,16 +35,22 @@ int main()
         return -1;
     }
 
-    // Configure OpenGL 3.3 Core Profile
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(
+        GLFW_CONTEXT_VERSION_MAJOR, 3
+    );
+
+    glfwWindowHint(
+        GLFW_CONTEXT_VERSION_MINOR, 3
+    );
 
     glfwWindowHint(
         GLFW_OPENGL_PROFILE,
         GLFW_OPENGL_CORE_PROFILE
     );
 
-    // Create game window
+    // Enable multisampling
+    glfwWindowHint(GLFW_SAMPLES, 4);
+
     GLFWwindow* window = glfwCreateWindow(
         WIDTH,
         HEIGHT,
@@ -57,13 +62,14 @@ int main()
     if (!window)
     {
         std::cerr << "Failed to create window\n";
+
         glfwTerminate();
         return -1;
     }
 
     glfwMakeContextCurrent(window);
 
-    // Initialize GLAD 2
+    // Load OpenGL functions
     if (!gladLoadGL(
         (GLADloadfunc)glfwGetProcAddress))
     {
@@ -75,7 +81,6 @@ int main()
         return -1;
     }
 
-    // Print GPU information
     std::cout << "OpenGL: "
               << glGetString(GL_VERSION)
               << '\n';
@@ -84,100 +89,143 @@ int main()
               << glGetString(GL_RENDERER)
               << '\n';
 
-    // Configure initial viewport
     int width, height;
 
     glfwGetFramebufferSize(
-        window,
-        &width,
-        &height
+        window, &width, &height
     );
 
     glViewport(0, 0, width, height);
 
     glfwSetFramebufferSizeCallback(
-        window,
-        framebufferSizeCallback
+        window, framebufferSizeCallback
     );
 
-    // Enable depth testing
     glEnable(GL_DEPTH_TEST);
+    glEnable(GL_MULTISAMPLE);
 
-    // Enable VSync
     glfwSwapInterval(1);
 
     try
     {
-        // =========================================
-        // SHADER INITIALIZATION
-        // =========================================
+        // =====================================
+        // SHADER
+        // =====================================
 
         Shader shader(
             "shaders/basic.vert",
             "shaders/basic.frag"
         );
 
-        // =========================================
-        // GROUND INITIALIZATION
-        // =========================================
-
-        Ground ground;
+        // =====================================
+        // LOAD ENVIRONMENT TEXTURES
+        // =====================================
 
         unsigned int groundTexture = loadTexture(
             "assets/textures/ground.jpg"
         );
 
+        unsigned int wallTexture = loadTexture(
+            "assets/textures/wall.jpg"
+        );
+
+        unsigned int roofTexture = loadTexture(
+            "assets/textures/roof.jpg"
+        );
+
+        unsigned int plasterTexture = loadTexture(
+            "assets/textures/plaster.jpg"
+        );
+
+        unsigned int woodTexture = loadTexture(
+            "assets/textures/wood.jpg"
+        );
+
+        // =====================================
+        // CREATE ENVIRONMENT
+        // =====================================
+
+        Ground ground;
+
+        House house(
+            wallTexture,
+            roofTexture,
+            woodTexture,
+            plasterTexture
+        );
+
+        // =====================================
+        // SHADER UNIFORMS
+        // =====================================
+
         shader.use();
+
+        int modelLocation = glGetUniformLocation(
+            shader.ID, "model"
+        );
+
+        int viewLocation = glGetUniformLocation(
+            shader.ID, "view"
+        );
+
+        int projectionLocation = glGetUniformLocation(
+            shader.ID, "projection"
+        );
+
+        int tintLocation = glGetUniformLocation(
+            shader.ID, "tint"
+        );
+
+        int useTextureLocation = glGetUniformLocation(
+            shader.ID, "useTexture"
+        );
 
         glUniform1i(
             glGetUniformLocation(
-                shader.ID,
-                "diffuseTexture"
+                shader.ID, "diffuseTexture"
             ),
             0
         );
 
-        // =========================================
+        // =====================================
         // FIRST-PERSON CAMERA
-        // =========================================
+        // =====================================
 
         Camera camera;
 
-        // Capture mouse cursor for FPS controls
+        camera.position = glm::vec3(
+            0.0f, 1.7f, 13.0f
+        );
+
         glfwSetInputMode(
             window,
             GLFW_CURSOR,
             GLFW_CURSOR_DISABLED
         );
 
-        // Frame timing
         double lastFrame = glfwGetTime();
 
-        std::cout << "First-person camera initialized\n";
+        std::cout << "European house initialized\n";
         std::cout << "WASD: Move\n";
         std::cout << "Mouse: Look around\n";
         std::cout << "ESC: Exit\n";
 
-        // =========================================
+        // =====================================
         // MAIN GAME LOOP
-        // =========================================
+        // =====================================
 
         while (!glfwWindowShouldClose(window))
         {
-            // Process input events
             glfwPollEvents();
 
-            // Exit using Escape
             if (glfwGetKey(window, GLFW_KEY_ESCAPE)
                 == GLFW_PRESS)
             {
                 glfwSetWindowShouldClose(
-                    window,
-                    true
+                    window, true
                 );
             }
 
-            // Calculate delta time
             double currentFrame = glfwGetTime();
 
             float deltaTime = std::min(
@@ -189,32 +237,24 @@ int main()
 
             lastFrame = currentFrame;
 
-            // Get current framebuffer dimensions
             glfwGetFramebufferSize(
-                window,
-                &width,
-                &height
+                window, &width, &height
             );
 
-            // Handle minimized window
             if (width == 0 || height == 0)
             {
                 glfwWaitEvents();
                 continue;
             }
 
-            // Update camera movement and rotation
+            // Update movement and camera
             camera.update(window, deltaTime);
 
-            // Update viewport
             glViewport(0, 0, width, height);
 
-            // Clear background with sky-blue color
+            // Clear the screen
             glClearColor(
-                0.48f,
-                0.65f,
-                0.82f,
-                1.0f
+                0.48f, 0.65f, 0.82f, 1.0f
             );
 
             glClear(
@@ -222,67 +262,55 @@ int main()
                 GL_DEPTH_BUFFER_BIT
             );
 
-            // =====================================
-            // TRANSFORMATION MATRICES
-            // =====================================
+            // =================================
+            // CAMERA MATRICES
+            // =================================
 
-            // Model matrix
-            glm::mat4 model =
-                glm::mat4(1.0f);
-
-            // View matrix from first-person camera
             glm::mat4 view =
                 camera.getViewMatrix();
 
-            // Perspective projection matrix
             glm::mat4 projection =
                 glm::perspective(
                     glm::radians(70.0f),
-                    static_cast<float>(width)
-                        / height,
+                    static_cast<float>(width) / height,
                     0.1f,
-                    100.0f
+                    150.0f
                 );
 
-            // Activate shader program
             shader.use();
 
-            // Send model matrix
             glUniformMatrix4fv(
-                glGetUniformLocation(
-                    shader.ID,
-                    "model"
-                ),
-                1,
-                GL_FALSE,
-                glm::value_ptr(model)
-            );
-
-            // Send view matrix
-            glUniformMatrix4fv(
-                glGetUniformLocation(
-                    shader.ID,
-                    "view"
-                ),
-                1,
-                GL_FALSE,
+                viewLocation,
+                1, GL_FALSE,
                 glm::value_ptr(view)
             );
 
-            // Send projection matrix
             glUniformMatrix4fv(
-                glGetUniformLocation(
-                    shader.ID,
-                    "projection"
-                ),
-                1,
-                GL_FALSE,
+                projectionLocation,
+                1, GL_FALSE,
                 glm::value_ptr(projection)
             );
 
-            // =====================================
-            // RENDER GROUND
-            // =====================================
+            // =================================
+            // RENDER COBBLESTONE GROUND
+            // =================================
+
+            glm::mat4 model(1.0f);
+
+            glUniformMatrix4fv(
+                modelLocation,
+                1, GL_FALSE,
+                glm::value_ptr(model)
+            );
+
+            glUniform3f(
+                tintLocation,
+                1.0f, 1.0f, 1.0f
+            );
+
+            glUniform1i(
+                useTextureLocation, 1
+            );
 
             glActiveTexture(GL_TEXTURE0);
 
@@ -293,17 +321,46 @@ int main()
 
             ground.draw();
 
-            // Display rendered frame
+            // =================================
+            // RENDER EUROPEAN HOUSE
+            // =================================
+
+            model = glm::translate(
+                glm::mat4(1.0f),
+                glm::vec3(
+                    0.0f, 0.0f, -3.0f
+                )
+            );
+
+            glUniformMatrix4fv(
+                modelLocation,
+                1, GL_FALSE,
+                glm::value_ptr(model)
+            );
+
+            house.draw(shader.ID);
+
+            // Display frame
             glfwSwapBuffers(window);
         }
 
-        // =========================================
+        // =====================================
         // RESOURCE CLEANUP
-        // =========================================
+        // =====================================
 
-        glDeleteTextures(1, &groundTexture);
-
+        house.destroy();
         ground.destroy();
+
+        unsigned int textures[] = {
+            groundTexture,
+            wallTexture,
+            roofTexture,
+            plasterTexture,
+            woodTexture
+        };
+
+        glDeleteTextures(5, textures);
+
         shader.destroy();
     }
     catch (const std::exception& error)
