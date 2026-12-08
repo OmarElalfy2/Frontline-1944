@@ -431,7 +431,69 @@ House::House(
     // ==========================================
     // 8. UPLOAD GEOMETRY TO GPU
     // ==========================================
+    // Group surfaces that share the same material.
+    // This reduces the number of OpenGL draw calls.
 
+    std::vector<Part> batches;
+    std::vector<std::vector<float>> batchVertices;
+
+    for (const Part& part : parts)
+    {
+        int index = -1;
+
+        for (int i = 0; i < static_cast<int>(batches.size()); i++)
+        {
+            if (batches[i].texture == part.texture &&
+                batches[i].tint == part.tint)
+            {
+                index = i;
+                break;
+            }
+        }
+
+        if (index == -1)
+        {
+            index = static_cast<int>(batches.size());
+
+            batches.push_back({
+                part.texture,
+                part.tint,
+                0,
+                0
+            });
+
+            batchVertices.emplace_back();
+        }
+
+        auto begin = vertices.begin() + part.first * 5;
+        auto end = begin + part.count * 5;
+
+        batchVertices[index].insert(
+            batchVertices[index].end(),
+            begin,
+            end
+        );
+    }
+
+    std::vector<float> optimizedVertices;
+
+    for (int i = 0; i < static_cast<int>(batches.size()); i++)
+    {
+        batches[i].first =
+            static_cast<int>(optimizedVertices.size() / 5);
+
+        batches[i].count =
+            static_cast<int>(batchVertices[i].size() / 5);
+
+        optimizedVertices.insert(
+            optimizedVertices.end(),
+            batchVertices[i].begin(),
+            batchVertices[i].end()
+        );
+    }
+
+    vertices.swap(optimizedVertices);
+    parts.swap(batches);
     glGenVertexArrays(1, &VAO);
     glGenBuffers(1, &VBO);
 

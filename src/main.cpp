@@ -20,6 +20,14 @@
 const int WIDTH = 1280;
 const int HEIGHT = 720;
 
+// Position and appearance of each building
+struct HousePlacement
+{
+    glm::vec3 position;
+    float rotation;
+    bool plaster;
+};
+
 void framebufferSizeCallback(
     GLFWwindow* window, int width, int height)
 {
@@ -28,7 +36,10 @@ void framebufferSizeCallback(
 
 int main()
 {
-    // Initialize GLFW
+    // =========================================
+    // GLFW INITIALIZATION
+    // =========================================
+
     if (!glfwInit())
     {
         std::cerr << "Failed to initialize GLFW\n";
@@ -48,7 +59,6 @@ int main()
         GLFW_OPENGL_CORE_PROFILE
     );
 
-    // Enable multisampling
     glfwWindowHint(GLFW_SAMPLES, 4);
 
     GLFWwindow* window = glfwCreateWindow(
@@ -62,14 +72,16 @@ int main()
     if (!window)
     {
         std::cerr << "Failed to create window\n";
-
         glfwTerminate();
         return -1;
     }
 
     glfwMakeContextCurrent(window);
 
-    // Load OpenGL functions
+    // =========================================
+    // GLAD INITIALIZATION
+    // =========================================
+
     if (!gladLoadGL(
         (GLADloadfunc)glfwGetProcAddress))
     {
@@ -109,7 +121,7 @@ int main()
     try
     {
         // =====================================
-        // SHADER
+        // LOAD SHADER
         // =====================================
 
         Shader shader(
@@ -118,7 +130,7 @@ int main()
         );
 
         // =====================================
-        // LOAD ENVIRONMENT TEXTURES
+        // LOAD TEXTURES
         // =====================================
 
         unsigned int groundTexture = loadTexture(
@@ -142,17 +154,46 @@ int main()
         );
 
         // =====================================
-        // CREATE ENVIRONMENT
+        // CREATE ENVIRONMENT GEOMETRY
         // =====================================
 
         Ground ground;
 
-        House house(
+        // House type 1: Stone walls
+        House stoneHouse(
             wallTexture,
             roofTexture,
             woodTexture,
             plasterTexture
         );
+
+        // House type 2: Plaster walls
+        House plasterHouse(
+            plasterTexture,
+            roofTexture,
+            woodTexture,
+            wallTexture
+        );
+
+        // =====================================
+        // VILLAGE LAYOUT
+        // =====================================
+
+        const HousePlacement village[] = {
+
+            // Left side of the village
+            {{-12.0f, 0.0f, -10.0f}, 90.0f, false},
+            {{-12.0f, 0.0f,   0.0f}, 90.0f, true},
+            {{-12.0f, 0.0f,  10.0f}, 90.0f, false},
+
+            // Right side of the village
+            {{12.0f, 0.0f, -10.0f}, -90.0f, true},
+            {{12.0f, 0.0f,   0.0f}, -90.0f, false},
+            {{12.0f, 0.0f,  10.0f}, -90.0f, true},
+
+            // Building at the far end
+            {{0.0f, 0.0f, -15.0f}, 0.0f, false}
+        };
 
         // =====================================
         // SHADER UNIFORMS
@@ -193,8 +234,9 @@ int main()
 
         Camera camera;
 
+        // Start at the village entrance
         camera.position = glm::vec3(
-            0.0f, 1.7f, 13.0f
+            0.0f, 1.7f, 16.0f
         );
 
         glfwSetInputMode(
@@ -205,7 +247,12 @@ int main()
 
         double lastFrame = glfwGetTime();
 
-        std::cout << "European house initialized\n";
+        // FPS counter
+        double lastFPSUpdate = glfwGetTime();
+        int frameCount = 0;
+
+        std::cout << "Village initialized\n";
+        std::cout << "Buildings: 7\n";
         std::cout << "WASD: Move\n";
         std::cout << "Mouse: Look around\n";
         std::cout << "ESC: Exit\n";
@@ -226,6 +273,7 @@ int main()
                 );
             }
 
+            // Frame timing
             double currentFrame = glfwGetTime();
 
             float deltaTime = std::min(
@@ -237,6 +285,31 @@ int main()
 
             lastFrame = currentFrame;
 
+            // FPS counter
+            frameCount++;
+
+            double elapsed =
+                currentFrame - lastFPSUpdate;
+
+            if (elapsed >= 1.0)
+            {
+                int fps = static_cast<int>(
+                    frameCount / elapsed
+                );
+
+                std::string title =
+                    "Frontline 1944 | FPS: "
+                    + std::to_string(fps);
+
+                glfwSetWindowTitle(
+                    window, title.c_str()
+                );
+
+                frameCount = 0;
+                lastFPSUpdate = currentFrame;
+            }
+
+            // Get window dimensions
             glfwGetFramebufferSize(
                 window, &width, &height
             );
@@ -247,12 +320,12 @@ int main()
                 continue;
             }
 
-            // Update movement and camera
+            // Update player camera
             camera.update(window, deltaTime);
 
             glViewport(0, 0, width, height);
 
-            // Clear the screen
+            // Clear screen
             glClearColor(
                 0.48f, 0.65f, 0.82f, 1.0f
             );
@@ -292,7 +365,7 @@ int main()
             );
 
             // =================================
-            // RENDER COBBLESTONE GROUND
+            // RENDER GROUND
             // =================================
 
             glm::mat4 model(1.0f);
@@ -322,33 +395,51 @@ int main()
             ground.draw();
 
             // =================================
-            // RENDER EUROPEAN HOUSE
+            // RENDER ALL VILLAGE BUILDINGS
             // =================================
 
-            model = glm::translate(
-                glm::mat4(1.0f),
-                glm::vec3(
-                    0.0f, 0.0f, -3.0f
-                )
-            );
+            for (const HousePlacement& placement : village)
+            {
+                // Translation
+                model = glm::translate(
+                    glm::mat4(1.0f),
+                    placement.position
+                );
 
-            glUniformMatrix4fv(
-                modelLocation,
-                1, GL_FALSE,
-                glm::value_ptr(model)
-            );
+                // Rotation
+                model = glm::rotate(
+                    model,
+                    glm::radians(placement.rotation),
+                    glm::vec3(0.0f, 1.0f, 0.0f)
+                );
 
-            house.draw(shader.ID);
+                glUniformMatrix4fv(
+                    modelLocation,
+                    1, GL_FALSE,
+                    glm::value_ptr(model)
+                );
 
-            // Display frame
+                // Select building material
+                if (placement.plaster)
+                {
+                    plasterHouse.draw(shader.ID);
+                }
+                else
+                {
+                    stoneHouse.draw(shader.ID);
+                }
+            }
+
             glfwSwapBuffers(window);
         }
 
         // =====================================
-        // RESOURCE CLEANUP
+        // CLEANUP
         // =====================================
 
-        house.destroy();
+        stoneHouse.destroy();
+        plasterHouse.destroy();
+
         ground.destroy();
 
         unsigned int textures[] = {
