@@ -24,6 +24,7 @@ target_include_directories(glad PUBLIC
 # Game executable
 add_executable(frontline_1944
     src/main.cpp
+    src/shader.cpp
 )
 
 # Project headers

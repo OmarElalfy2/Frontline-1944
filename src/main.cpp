@@ -4,7 +4,8 @@
 #include <GLFW/glfw3.h>
 
 #include <iostream>
-
+#include "shader.h"
+#include <stdexcept>
 // Window dimensions
 const int WIDTH = 1280;
 const int HEIGHT = 720;
@@ -83,7 +84,24 @@ int main()
 
     // Enable VSync
     glfwSwapInterval(1);
+try
+{
+    Shader shader(
+        "shaders/basic.vert",
+        "shaders/basic.frag"
+    );
 
+    shader.destroy();
+}
+catch (const std::exception& error)
+{
+    std::cerr << error.what() << '\n';
+
+    glfwDestroyWindow(window);
+    glfwTerminate();
+
+    return -1;
+}
     // Main game loop
     while (!glfwWindowShouldClose(window))
     {
