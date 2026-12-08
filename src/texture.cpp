@@ -144,3 +144,85 @@ unsigned int loadTexture(const char* path)
 
     return textureID;
 }
+unsigned int loadHDRTexture(const char* path)
+{
+    int width, height, channels;
+
+    stbi_set_flip_vertically_on_load(true);
+
+    // HDR images use floating-point pixel values
+    float* data = stbi_loadf(
+        path,
+        &width,
+        &height,
+        &channels,
+        3
+    );
+
+    if (!data)
+    {
+        throw std::runtime_error(
+            std::string("Failed to load HDR: ") + path
+        );
+    }
+
+    unsigned int textureID;
+
+    glGenTextures(1, &textureID);
+    glBindTexture(GL_TEXTURE_2D, textureID);
+
+    glTexImage2D(
+        GL_TEXTURE_2D,
+        0,
+        GL_RGB16F,
+        width,
+        height,
+        0,
+        GL_RGB,
+        GL_FLOAT,
+        data
+    );
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_WRAP_S,
+        GL_REPEAT
+    );
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_WRAP_T,
+        GL_CLAMP_TO_EDGE
+    );
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_MIN_FILTER,
+        GL_LINEAR
+    );
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_MAG_FILTER,
+        GL_LINEAR
+    );
+
+    stbi_image_free(data);
+
+    if (glGetError() != GL_NO_ERROR)
+    {
+        glDeleteTextures(1, &textureID);
+
+        throw std::runtime_error(
+            "HDR texture upload failed"
+        );
+    }
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    std::cout << "HDR sky loaded: "
+              << width << "x" << height
+              << '\n';
+
+    return textureID;
+}
