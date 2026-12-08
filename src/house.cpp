@@ -574,3 +574,22 @@ void House::destroy()
     VAO = 0;
     VBO = 0;
 }
+void House::drawDepth() const
+{
+    if (parts.empty())
+        return;
+
+    int vertexCount =
+        parts.back().first +
+        parts.back().count;
+
+    glBindVertexArray(VAO);
+
+    glDrawArrays(
+        GL_TRIANGLES,
+        0,
+        vertexCount
+    );
+
+    glBindVertexArray(0);
+}

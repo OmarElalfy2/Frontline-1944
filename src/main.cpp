@@ -22,6 +22,9 @@
 const int WIDTH = 1280;
 const int HEIGHT = 720;
 
+const unsigned int SHADOW_WIDTH = 2048;
+const unsigned int SHADOW_HEIGHT = 2048;
+
 struct HousePlacement
 {
     glm::vec3 position;
@@ -35,10 +38,14 @@ void framebufferSizeCallback(
     glViewport(0, 0, width, height);
 }
 
-// Load all three maps for a material
+// =============================================
+// MATERIAL LOADING
+// =============================================
+
 MaterialMaps loadMaterial(const std::string& name)
 {
-    std::string base = "assets/textures/" + name;
+    std::string base =
+        "assets/textures/" + name;
 
     MaterialMaps material;
 
@@ -57,7 +64,10 @@ MaterialMaps loadMaterial(const std::string& name)
     return material;
 }
 
-// Upload a matrix to a shader
+// =============================================
+// SHADER HELPERS
+// =============================================
+
 void setMatrix(
     unsigned int shaderID,
     const char* name,
@@ -71,7 +81,6 @@ void setMatrix(
     );
 }
 
-// Upload a vector to a shader
 void setVector(
     unsigned int shaderID,
     const char* name,
@@ -84,7 +93,6 @@ void setVector(
     );
 }
 
-// Upload a float to a shader
 void setFloat(
     unsigned int shaderID,
     const char* name,
@@ -96,7 +104,6 @@ void setFloat(
     );
 }
 
-// Upload an integer to a shader
 void setInt(
     unsigned int shaderID,
     const char* name,
@@ -106,6 +113,24 @@ void setInt(
         glGetUniformLocation(shaderID, name),
         value
     );
+}
+
+// Calculate building transformation
+glm::mat4 getHouseModel(
+    const HousePlacement& placement)
+{
+    glm::mat4 model = glm::translate(
+        glm::mat4(1.0f),
+        placement.position
+    );
+
+    model = glm::rotate(
+        model,
+        glm::radians(placement.rotation),
+        glm::vec3(0.0f, 1.0f, 0.0f)
+    );
+
+    return model;
 }
 
 int main()
@@ -208,6 +233,11 @@ int main()
             "shaders/sky.frag"
         );
 
+        Shader shadowShader(
+            "shaders/shadow.vert",
+            "shaders/shadow.frag"
+        );
+
         // =====================================
         // LOAD MATERIALS
         // =====================================
@@ -234,9 +264,6 @@ int main()
             plasterMaterial,
             woodMaterial
         };
-
-        std::cout
-            << "All 15 material textures loaded\n";
 
         // =====================================
         // HDR SKY
@@ -283,10 +310,6 @@ int main()
             wallMaterial.diffuse
         );
 
-        // =====================================
-        // VILLAGE LAYOUT
-        // =====================================
-
         const HousePlacement village[] = {
 
             // Left side
@@ -302,6 +325,165 @@ int main()
             // Far end
             {{0.0f, 0.0f, -15.0f}, 0.0f, false}
         };
+
+        // =====================================
+        // SHADOW MAP FRAMEBUFFER
+        // =====================================
+
+        unsigned int shadowFBO;
+        unsigned int depthMap;
+
+        glGenFramebuffers(
+            1, &shadowFBO
+        );
+
+        glGenTextures(
+            1, &depthMap
+        );
+
+        glBindTexture(
+            GL_TEXTURE_2D,
+            depthMap
+        );
+
+        // Allocate depth texture
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            GL_DEPTH_COMPONENT24,
+            SHADOW_WIDTH,
+            SHADOW_HEIGHT,
+            0,
+            GL_DEPTH_COMPONENT,
+            GL_FLOAT,
+            nullptr
+        );
+
+        glTexParameteri(
+            GL_TEXTURE_2D,
+            GL_TEXTURE_MIN_FILTER,
+            GL_NEAREST
+        );
+
+        glTexParameteri(
+            GL_TEXTURE_2D,
+            GL_TEXTURE_MAG_FILTER,
+            GL_NEAREST
+        );
+
+        glTexParameteri(
+            GL_TEXTURE_2D,
+            GL_TEXTURE_WRAP_S,
+            GL_CLAMP_TO_BORDER
+        );
+
+        glTexParameteri(
+            GL_TEXTURE_2D,
+            GL_TEXTURE_WRAP_T,
+            GL_CLAMP_TO_BORDER
+        );
+
+        glTexParameteri(
+            GL_TEXTURE_2D,
+            GL_TEXTURE_COMPARE_MODE,
+            GL_NONE
+        );
+
+        // Outside the map, assume no occluder
+        float borderColor[] = {
+            1.0f, 1.0f, 1.0f, 1.0f
+        };
+
+        glTexParameterfv(
+            GL_TEXTURE_2D,
+            GL_TEXTURE_BORDER_COLOR,
+            borderColor
+        );
+
+        // Attach depth texture to framebuffer
+        glBindFramebuffer(
+            GL_FRAMEBUFFER,
+            shadowFBO
+        );
+
+        glFramebufferTexture2D(
+            GL_FRAMEBUFFER,
+            GL_DEPTH_ATTACHMENT,
+            GL_TEXTURE_2D,
+            depthMap,
+            0
+        );
+
+        // No color attachment needed
+        glDrawBuffer(GL_NONE);
+        glReadBuffer(GL_NONE);
+
+        if (glCheckFramebufferStatus(
+                GL_FRAMEBUFFER)
+            != GL_FRAMEBUFFER_COMPLETE)
+        {
+            throw std::runtime_error(
+                "Shadow framebuffer is incomplete"
+            );
+        }
+
+        glBindFramebuffer(
+            GL_FRAMEBUFFER, 0
+        );
+
+        glBindTexture(
+            GL_TEXTURE_2D, 0
+        );
+
+        std::cout
+            << "Shadow framebuffer initialized: "
+            << SHADOW_WIDTH << "x"
+            << SHADOW_HEIGHT << '\n';
+
+        // =====================================
+        // SUNLIGHT CONFIGURATION
+        // =====================================
+
+        glm::vec3 sunDirection = glm::normalize(
+            glm::vec3(-0.6f, 0.9f, 0.4f)
+        );
+
+        glm::vec3 sunColor(
+            1.0f, 0.94f, 0.82f
+        );
+
+        float sunStrength = 0.9f;
+        float ambientStrength = 0.45f;
+        float normalStrength = 1.0f;
+
+        // =====================================
+        // LIGHT-SPACE MATRIX
+        // =====================================
+
+        glm::vec3 lightTarget(
+            0.0f, 0.0f, 0.0f
+        );
+
+        glm::vec3 lightPosition =
+            lightTarget +
+            sunDirection * 50.0f;
+
+        glm::mat4 lightProjection =
+            glm::ortho(
+                -32.0f, 32.0f,
+                -32.0f, 32.0f,
+                1.0f, 110.0f
+            );
+
+        glm::mat4 lightView =
+            glm::lookAt(
+                lightPosition,
+                lightTarget,
+                glm::vec3(0.0f, 1.0f, 0.0f)
+            );
+
+        glm::mat4 lightSpaceMatrix =
+            lightProjection * lightView;
 
         // =====================================
         // MATERIAL SHADER CONFIGURATION
@@ -321,22 +503,9 @@ int main()
             shader.ID, "roughnessTexture", 2
         );
 
-        // =====================================
-        // SUNLIGHT CONFIGURATION
-        // =====================================
-
-        glm::vec3 sunDirection = glm::normalize(
-            glm::vec3(-0.6f, 0.9f, 0.4f)
+        setInt(
+            shader.ID, "shadowMap", 3
         );
-
-        glm::vec3 sunColor(
-            1.0f, 0.94f, 0.82f
-        );
-
-        float sunStrength = 0.9f;
-        float ambientStrength = 0.45f;
-
-        float normalStrength = 1.0f;
 
         setVector(
             shader.ID,
@@ -362,10 +531,10 @@ int main()
             ambientStrength
         );
 
-        setFloat(
+        setMatrix(
             shader.ID,
-            "normalStrength",
-            normalStrength
+            "lightSpaceMatrix",
+            lightSpaceMatrix
         );
 
         // =====================================
@@ -385,7 +554,7 @@ int main()
         );
 
         // =====================================
-        // FRAME TIMING
+        // FRAME TIMING AND SETTINGS
         // =====================================
 
         double lastFrame = glfwGetTime();
@@ -394,19 +563,89 @@ int main()
         int frameCount = 0;
 
         bool normalMapping = true;
+        bool shadowsEnabled = true;
+
         bool previousN = false;
+        bool previousH = false;
 
         std::cout << "Village initialized\n";
-        std::cout << "Buildings: 7\n";
         std::cout << "HDR sky initialized\n";
         std::cout << "Directional sunlight enabled\n";
         std::cout << "Normal mapping enabled\n";
-        std::cout << "Roughness mapping enabled\n";
+        std::cout << "Shadow mapping enabled\n";
 
         std::cout << "WASD: Move\n";
         std::cout << "Mouse: Look around\n";
         std::cout << "N: Toggle normal mapping\n";
+        std::cout << "H: Toggle shadows\n";
         std::cout << "ESC: Exit\n";
+
+        // =====================================
+        // GENERATE STATIC SHADOW MAP
+        // =====================================
+
+        // Buildings and sunlight are currently
+        // stationary, so calculate the shadow
+        // map only once.
+
+        glViewport(
+            0, 0,
+            SHADOW_WIDTH,
+            SHADOW_HEIGHT
+        );
+
+        glBindFramebuffer(
+            GL_FRAMEBUFFER,
+            shadowFBO
+        );
+
+        glClear(GL_DEPTH_BUFFER_BIT);
+
+        glEnable(GL_POLYGON_OFFSET_FILL);
+
+        glPolygonOffset(
+            1.5f, 2.0f
+        );
+
+        shadowShader.use();
+
+        setMatrix(
+            shadowShader.ID,
+            "lightSpaceMatrix",
+            lightSpaceMatrix
+        );
+
+        // Render all buildings into depth map
+        for (const HousePlacement& placement
+             : village)
+        {
+            glm::mat4 model =
+                getHouseModel(placement);
+
+            setMatrix(
+                shadowShader.ID,
+                "model",
+                model
+            );
+
+            if (placement.plaster)
+            {
+                plasterHouse.drawDepth();
+            }
+            else
+            {
+                stoneHouse.drawDepth();
+            }
+        }
+
+        glDisable(GL_POLYGON_OFFSET_FILL);
+
+        glBindFramebuffer(
+            GL_FRAMEBUFFER, 0
+        );
+
+        std::cout
+            << "Village shadow map generated\n";
 
         // =====================================
         // MAIN GAME LOOP
@@ -439,7 +678,6 @@ int main()
 
             lastFrame = currentFrame;
 
-            // FPS counter
             frameCount++;
 
             double elapsed =
@@ -456,8 +694,12 @@ int main()
                     + std::to_string(fps);
 
                 title += normalMapping
-                    ? " | Normal Maps: ON"
-                    : " | Normal Maps: OFF";
+                    ? " | Normal: ON"
+                    : " | Normal: OFF";
+
+                title += shadowsEnabled
+                    ? " | Shadows: ON"
+                    : " | Shadows: OFF";
 
                 glfwSetWindowTitle(
                     window, title.c_str()
@@ -466,10 +708,6 @@ int main()
                 frameCount = 0;
                 lastFPSUpdate = currentFrame;
             }
-
-            // =================================
-            // WINDOW DIMENSIONS
-            // =================================
 
             glfwGetFramebufferSize(
                 window, &width, &height
@@ -485,30 +723,47 @@ int main()
             // PLAYER INPUT
             // =================================
 
-            camera.update(window, deltaTime);
+            camera.update(
+                window, deltaTime
+            );
 
             bool currentN =
                 glfwGetKey(window, GLFW_KEY_N)
                 == GLFW_PRESS;
 
-            // Toggle once per key press
             if (currentN && !previousN)
             {
                 normalMapping = !normalMapping;
 
-                std::cout
-                    << "Normal mapping: "
+                std::cout << "Normal mapping: "
                     << (normalMapping ? "ON" : "OFF")
                     << '\n';
             }
 
             previousN = currentN;
 
+            bool currentH =
+                glfwGetKey(window, GLFW_KEY_H)
+                == GLFW_PRESS;
+
+            if (currentH && !previousH)
+            {
+                shadowsEnabled = !shadowsEnabled;
+
+                std::cout << "Shadows: "
+                    << (shadowsEnabled ? "ON" : "OFF")
+                    << '\n';
+            }
+
+            previousH = currentH;
+
             // =================================
-            // CLEAR SCREEN
+            // NORMAL SCREEN RENDERING
             // =================================
 
-            glViewport(0, 0, width, height);
+            glViewport(
+                0, 0, width, height
+            );
 
             glClearColor(
                 0.48f, 0.65f, 0.82f, 1.0f
@@ -518,10 +773,6 @@ int main()
                 GL_COLOR_BUFFER_BIT |
                 GL_DEPTH_BUFFER_BIT
             );
-
-            // =================================
-            // CAMERA MATRICES
-            // =================================
 
             glm::mat4 view =
                 camera.getViewMatrix();
@@ -587,7 +838,7 @@ int main()
             glEnable(GL_DEPTH_TEST);
 
             // =================================
-            // ENVIRONMENT SHADER
+            // ACTIVATE ENVIRONMENT SHADER
             // =================================
 
             shader.use();
@@ -617,6 +868,22 @@ int main()
                     ? normalStrength
                     : 0.0f
             );
+
+            setInt(
+                shader.ID,
+                "shadowsEnabled",
+                shadowsEnabled ? 1 : 0
+            );
+
+            // Shadow texture uses texture unit 3
+            glActiveTexture(GL_TEXTURE3);
+
+            glBindTexture(
+                GL_TEXTURE_2D,
+                depthMap
+            );
+
+            glActiveTexture(GL_TEXTURE0);
 
             // =================================
             // RENDER COBBLESTONE GROUND
@@ -651,19 +918,8 @@ int main()
             for (const HousePlacement& placement
                  : village)
             {
-                model = glm::translate(
-                    glm::mat4(1.0f),
-                    placement.position
-                );
-
-                model = glm::rotate(
-                    model,
-                    glm::radians(
-                        placement.rotation
-                    ),
-                    glm::vec3(
-                        0.0f, 1.0f, 0.0f
-                    )
+                model = getHouseModel(
+                    placement
                 );
 
                 setMatrix(
@@ -699,7 +955,17 @@ int main()
         plasterHouse.destroy();
         ground.destroy();
 
-        glDeleteVertexArrays(1, &skyVAO);
+        glDeleteVertexArrays(
+            1, &skyVAO
+        );
+
+        glDeleteFramebuffers(
+            1, &shadowFBO
+        );
+
+        glDeleteTextures(
+            1, &depthMap
+        );
 
         for (const MaterialMaps& material
              : materials)
@@ -710,13 +976,18 @@ int main()
                 material.roughness
             };
 
-            glDeleteTextures(3, textures);
+            glDeleteTextures(
+                3, textures
+            );
         }
 
-        glDeleteTextures(1, &skyTexture);
+        glDeleteTextures(
+            1, &skyTexture
+        );
 
         shader.destroy();
         skyShader.destroy();
+        shadowShader.destroy();
     }
     catch (const std::exception& error)
     {

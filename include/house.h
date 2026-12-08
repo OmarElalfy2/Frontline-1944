@@ -21,6 +21,8 @@ public:
         const std::vector<MaterialMaps>& materials
     ) const;
 
+    void drawDepth() const;
+
     void destroy();
 
 private:

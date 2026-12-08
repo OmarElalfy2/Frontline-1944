@@ -2,6 +2,7 @@
 
 in vec2 TexCoord;
 in vec3 WorldPosition;
+in vec4 LightSpacePosition;
 
 out vec4 FragColor;
 
@@ -10,12 +11,16 @@ uniform sampler2D diffuseTexture;
 uniform sampler2D normalTexture;
 uniform sampler2D roughnessTexture;
 
+// Shadow texture
+uniform sampler2D shadowMap;
+
 uniform bool useTexture;
 uniform bool hasMaterialMaps;
+uniform bool shadowsEnabled;
 
 uniform vec3 tint;
 
-// Lighting properties
+// Lighting
 uniform vec3 sunDirection;
 uniform vec3 sunColor;
 uniform vec3 cameraPosition;
@@ -24,16 +29,17 @@ uniform float ambientStrength;
 uniform float sunStrength;
 uniform float normalStrength;
 
-// Calculate surface normal
-vec3 calculateNormal()
+// =============================================
+// NORMAL MAPPING
+// =============================================
+
+vec3 calculateNormal(vec3 N)
 {
+    if (!hasMaterialMaps || normalStrength <= 0.0)
+        return N;
+
     vec3 dpdx = dFdx(WorldPosition);
     vec3 dpdy = dFdy(WorldPosition);
-
-    vec3 N = normalize(cross(dpdx, dpdy));
-
-    if (!hasMaterialMaps)
-        return N;
 
     vec2 duvdx = dFdx(TexCoord);
     vec2 duvdy = dFdy(TexCoord);
@@ -53,7 +59,6 @@ vec3 calculateNormal()
         (dpdy * duvdx.x -
          dpdx * duvdy.x) / determinant;
 
-    // Orthogonalize tangent
     T = normalize(T - N * dot(N, T));
 
     float handedness =
@@ -64,7 +69,6 @@ vec3 calculateNormal()
 
     mat3 TBN = mat3(T, B, N);
 
-    // Convert normal map RGB from [0,1] to [-1,1]
     vec3 mappedNormal =
         texture(normalTexture, TexCoord).rgb;
 
@@ -75,12 +79,72 @@ vec3 calculateNormal()
     return normalize(TBN * mappedNormal);
 }
 
+// =============================================
+// SHADOW CALCULATION
+// =============================================
+
+float calculateShadow(vec3 N, vec3 L)
+{
+    if (!shadowsEnabled)
+        return 0.0;
+
+    // Perspective division
+    vec3 coords =
+        LightSpacePosition.xyz /
+        LightSpacePosition.w;
+
+    // Transform from [-1, 1] to [0, 1]
+    coords = coords * 0.5 + 0.5;
+
+    // Ignore fragments outside shadow map
+    if (coords.z > 1.0 || coords.z < 0.0 ||
+        coords.x > 1.0 || coords.x < 0.0 ||
+        coords.y > 1.0 || coords.y < 0.0)
+    {
+        return 0.0;
+    }
+
+    float currentDepth = coords.z;
+
+    // Reduce shadow acne
+    float bias = max(
+        0.0008 * (1.0 - max(dot(N, L), 0.0)),
+        0.0002
+    );
+
+    // Percentage Closer Filtering
+    float shadow = 0.0;
+
+    vec2 texelSize =
+        1.0 / vec2(textureSize(shadowMap, 0));
+
+    // Sample a 3x3 neighborhood
+    for (int x = -1; x <= 1; x++)
+    {
+        for (int y = -1; y <= 1; y++)
+        {
+            float closestDepth = texture(
+                shadowMap,
+                coords.xy +
+                vec2(x, y) * texelSize
+            ).r;
+
+            shadow +=
+                currentDepth - bias > closestDepth
+                ? 1.0 : 0.0;
+        }
+    }
+
+    return shadow / 9.0;
+}
+
+// =============================================
+// MAIN FRAGMENT SHADER
+// =============================================
+
 void main()
 {
-    // =========================================
-    // MATERIAL COLOR
-    // =========================================
-
+    // Material color
     vec3 baseColor = vec3(1.0);
 
     if (useTexture)
@@ -89,17 +153,22 @@ void main()
             texture(diffuseTexture, TexCoord).rgb;
     }
 
-    // Convert sRGB-like colors to linear space
+    // Convert to linear color space
     baseColor = pow(
         baseColor * tint,
         vec3(2.2)
     );
 
-    // =========================================
-    // NORMAL AND LIGHT DIRECTIONS
-    // =========================================
+    // Geometric surface normal
+    vec3 geometricNormal = normalize(
+        cross(
+            dFdx(WorldPosition),
+            dFdy(WorldPosition)
+        )
+    );
 
-    vec3 N = calculateNormal();
+    // Normal-mapped surface normal
+    vec3 N = calculateNormal(geometricNormal);
 
     vec3 L = normalize(sunDirection);
 
@@ -109,20 +178,14 @@ void main()
 
     vec3 H = normalize(L + V);
 
-    // =========================================
-    // AMBIENT LIGHT
-    // =========================================
-
+    // Ambient light
     vec3 ambientColor =
         vec3(0.78, 0.87, 1.0);
 
     vec3 ambient =
         ambientColor * ambientStrength;
 
-    // =========================================
-    // DIFFUSE SUNLIGHT
-    // =========================================
-
+    // Diffuse sunlight
     float diffuseFactor =
         max(dot(N, L), 0.0);
 
@@ -131,17 +194,13 @@ void main()
         diffuseFactor *
         sunStrength;
 
-    // =========================================
-    // ROUGHNESS
-    // =========================================
-
+    // Roughness
     float roughness = 0.8;
 
     if (hasMaterialMaps)
     {
         roughness = texture(
-            roughnessTexture,
-            TexCoord
+            roughnessTexture, TexCoord
         ).r;
     }
 
@@ -149,10 +208,7 @@ void main()
         roughness, 0.05, 1.0
     );
 
-    // =========================================
-    // SPECULAR HIGHLIGHTS
-    // =========================================
-
+    // Specular highlights
     float shininess =
         mix(96.0, 8.0, roughness);
 
@@ -171,13 +227,17 @@ void main()
         diffuseFactor *
         sunStrength;
 
-    // =========================================
-    // FINAL COLOR
-    // =========================================
+    // Use the geometric normal for shadow bias
+    float shadow = calculateShadow(
+        geometricNormal, L
+    );
 
+    // Ambient lighting remains inside shadows.
+    // Direct sunlight is blocked.
     vec3 color =
-        baseColor * (ambient + diffuse)
-        + specular;
+        baseColor *
+        (ambient + (1.0 - shadow) * diffuse)
+        + (1.0 - shadow) * specular;
 
     // Gamma correction
     color = pow(
