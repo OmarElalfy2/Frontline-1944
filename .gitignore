@@ -1,0 +1,68 @@
+# Build directories
+build/
+build-*/
+out/
+cmake-build-*/
+
+# Compiled binaries and debug symbols
+*.exe
+*.dll
+*.so
+*.dylib
+*.lib
+*.a
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+
+# CMake generated files
+CMakeCache.txt
+CMakeUserPresets.json
+compile_commands.json
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.ninja
+.ninja_deps
+.ninja_log
+
+# IDE and editor caches
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.sln
+*.vcxproj
+*.vcxproj.filters
+*.swp
+*.tmp
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Build files
+build/
+build-*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+*.o
+*.exe
+*.log
+
+# IDE files
+.vscode/
+.idea/
+.cache/
+
+# Blender backup files
+*.blend1
+*.blend2
+
+# Python cache
+__pycache__/
