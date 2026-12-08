@@ -6,6 +6,7 @@
 #include <iostream>
 #include "shader.h"
 #include <stdexcept>
+#include "texture.h"
 // Window dimensions
 const int WIDTH = 1280;
 const int HEIGHT = 720;
@@ -90,8 +91,35 @@ try
         "shaders/basic.vert",
         "shaders/basic.frag"
     );
+const char* textures[] = {
+    "assets/textures/ground.jpg",
+    "assets/textures/ground_normal.jpg",
+    "assets/textures/ground_roughness.jpg",
 
+    "assets/textures/wall.jpg",
+    "assets/textures/wall_normal.jpg",
+    "assets/textures/wall_roughness.jpg",
+
+    "assets/textures/roof.jpg",
+    "assets/textures/roof_normal.jpg",
+    "assets/textures/roof_roughness.jpg",
+
+    "assets/textures/plaster.jpg",
+    "assets/textures/plaster_normal.jpg",
+    "assets/textures/plaster_roughness.jpg"
+};
+
+for (const char* path : textures)
+{
+    unsigned int texture = loadTexture(path);
+
+    // Delete after testing to release GPU memory
+    glDeleteTextures(1, &texture);
+}
+
+std::cout << "All 12 textures loaded successfully\n";
     shader.destroy();
+
 }
 catch (const std::exception& error)
 {
