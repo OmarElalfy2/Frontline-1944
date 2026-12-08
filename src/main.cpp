@@ -12,6 +12,7 @@
 #include "ground.h"
 #include "camera.h"
 #include "house.h"
+#include "landmark.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -47,21 +48,11 @@ MaterialMaps loadMaterial(const std::string& name)
     std::string base =
         "assets/textures/" + name;
 
-    MaterialMaps material;
-
-    material.diffuse = loadTexture(
-        (base + ".jpg").c_str()
-    );
-
-    material.normal = loadTexture(
-        (base + "_normal.jpg").c_str()
-    );
-
-    material.roughness = loadTexture(
-        (base + "_roughness.jpg").c_str()
-    );
-
-    return material;
+    return {
+        loadTexture((base + ".jpg").c_str()),
+        loadTexture((base + "_normal.jpg").c_str()),
+        loadTexture((base + "_roughness.jpg").c_str())
+    };
 }
 
 // =============================================
@@ -69,53 +60,49 @@ MaterialMaps loadMaterial(const std::string& name)
 // =============================================
 
 void setMatrix(
-    unsigned int shaderID,
+    unsigned int id,
     const char* name,
-    const glm::mat4& matrix)
+    const glm::mat4& value)
 {
     glUniformMatrix4fv(
-        glGetUniformLocation(shaderID, name),
-        1,
-        GL_FALSE,
-        glm::value_ptr(matrix)
+        glGetUniformLocation(id, name),
+        1, GL_FALSE, glm::value_ptr(value)
     );
 }
 
 void setVector(
-    unsigned int shaderID,
+    unsigned int id,
     const char* name,
-    const glm::vec3& vector)
+    const glm::vec3& value)
 {
     glUniform3fv(
-        glGetUniformLocation(shaderID, name),
-        1,
-        glm::value_ptr(vector)
+        glGetUniformLocation(id, name),
+        1, glm::value_ptr(value)
     );
 }
 
 void setFloat(
-    unsigned int shaderID,
+    unsigned int id,
     const char* name,
     float value)
 {
     glUniform1f(
-        glGetUniformLocation(shaderID, name),
+        glGetUniformLocation(id, name),
         value
     );
 }
 
 void setInt(
-    unsigned int shaderID,
+    unsigned int id,
     const char* name,
     int value)
 {
     glUniform1i(
-        glGetUniformLocation(shaderID, name),
+        glGetUniformLocation(id, name),
         value
     );
 }
 
-// Calculate building transformation
 glm::mat4 getHouseModel(
     const HousePlacement& placement)
 {
@@ -124,19 +111,17 @@ glm::mat4 getHouseModel(
         placement.position
     );
 
-    model = glm::rotate(
+    return glm::rotate(
         model,
         glm::radians(placement.rotation),
-        glm::vec3(0.0f, 1.0f, 0.0f)
+        glm::vec3(0, 1, 0)
     );
-
-    return model;
 }
 
 int main()
 {
     // =========================================
-    // GLFW INITIALIZATION
+    // GLFW AND OPENGL INITIALIZATION
     // =========================================
 
     if (!glfwInit())
@@ -161,11 +146,9 @@ int main()
     glfwWindowHint(GLFW_SAMPLES, 4);
 
     GLFWwindow* window = glfwCreateWindow(
-        WIDTH,
-        HEIGHT,
+        WIDTH, HEIGHT,
         "Frontline 1944",
-        nullptr,
-        nullptr
+        nullptr, nullptr
     );
 
     if (!window)
@@ -176,10 +159,6 @@ int main()
     }
 
     glfwMakeContextCurrent(window);
-
-    // =========================================
-    // GLAD INITIALIZATION
-    // =========================================
 
     if (!gladLoadGL(
         (GLADloadfunc)glfwGetProcAddress))
@@ -193,12 +172,10 @@ int main()
     }
 
     std::cout << "OpenGL: "
-              << glGetString(GL_VERSION)
-              << '\n';
+              << glGetString(GL_VERSION) << '\n';
 
     std::cout << "GPU: "
-              << glGetString(GL_RENDERER)
-              << '\n';
+              << glGetString(GL_RENDERER) << '\n';
 
     int width, height;
 
@@ -239,7 +216,7 @@ int main()
         );
 
         // =====================================
-        // LOAD MATERIALS
+        // MATERIALS
         // =====================================
 
         MaterialMaps groundMaterial =
@@ -270,9 +247,7 @@ int main()
         // =====================================
 
         unsigned int skyTexture =
-            loadHDRTexture(
-                "assets/skybox/sky.hdr"
-            );
+            loadHDRTexture("assets/skybox/sky.hdr");
 
         unsigned int skyVAO;
 
@@ -280,18 +255,11 @@ int main()
 
         skyShader.use();
 
-        setInt(
-            skyShader.ID,
-            "skyTexture", 0
-        );
-
-        setFloat(
-            skyShader.ID,
-            "exposure", 1.0f
-        );
+        setInt(skyShader.ID, "skyTexture", 0);
+        setFloat(skyShader.ID, "exposure", 1.0f);
 
         // =====================================
-        // CREATE ENVIRONMENT
+        // ENVIRONMENT GEOMETRY
         // =====================================
 
         Ground ground;
@@ -310,43 +278,58 @@ int main()
             wallMaterial.diffuse
         );
 
-        const HousePlacement village[] = {
+        Landmark church(
+            LandmarkType::Church,
+            wallMaterial.diffuse,
+            roofMaterial.diffuse,
+            woodMaterial.diffuse,
+            plasterMaterial.diffuse
+        );
 
-            // Left side
-            {{-12.0f, 0.0f, -10.0f}, 90.0f, false},
-            {{-12.0f, 0.0f,   0.0f}, 90.0f, true},
-            {{-12.0f, 0.0f,  10.0f}, 90.0f, false},
-
-            // Right side
-            {{12.0f, 0.0f, -10.0f}, -90.0f, true},
-            {{12.0f, 0.0f,   0.0f}, -90.0f, false},
-            {{12.0f, 0.0f,  10.0f}, -90.0f, true},
-
-            // Far end
-            {{0.0f, 0.0f, -15.0f}, 0.0f, false}
-        };
+        Landmark fountain(
+            LandmarkType::Fountain,
+            wallMaterial.diffuse,
+            roofMaterial.diffuse,
+            woodMaterial.diffuse,
+            plasterMaterial.diffuse
+        );
 
         // =====================================
-        // SHADOW MAP FRAMEBUFFER
+        // VILLAGE LAYOUT
+        // =====================================
+
+        const HousePlacement village[] = {
+
+            {{-12, 0, -10}, 90, false},
+            {{-12, 0,   0}, 90, true},
+            {{-12, 0,  10}, 90, false},
+
+            {{12, 0, -10}, -90, true},
+            {{12, 0,   0}, -90, false},
+            {{12, 0,  10}, -90, true}
+        };
+
+        const glm::mat4 churchModel =
+            glm::translate(
+                glm::mat4(1.0f),
+                glm::vec3(0, 0, -15)
+            );
+
+        const glm::mat4 fountainModel =
+            glm::mat4(1.0f);
+
+        // =====================================
+        // SHADOW FRAMEBUFFER
         // =====================================
 
         unsigned int shadowFBO;
         unsigned int depthMap;
 
-        glGenFramebuffers(
-            1, &shadowFBO
-        );
+        glGenFramebuffers(1, &shadowFBO);
+        glGenTextures(1, &depthMap);
 
-        glGenTextures(
-            1, &depthMap
-        );
+        glBindTexture(GL_TEXTURE_2D, depthMap);
 
-        glBindTexture(
-            GL_TEXTURE_2D,
-            depthMap
-        );
-
-        // Allocate depth texture
         glTexImage2D(
             GL_TEXTURE_2D,
             0,
@@ -389,10 +372,7 @@ int main()
             GL_NONE
         );
 
-        // Outside the map, assume no occluder
-        float borderColor[] = {
-            1.0f, 1.0f, 1.0f, 1.0f
-        };
+        float borderColor[] = {1, 1, 1, 1};
 
         glTexParameterfv(
             GL_TEXTURE_2D,
@@ -400,21 +380,17 @@ int main()
             borderColor
         );
 
-        // Attach depth texture to framebuffer
         glBindFramebuffer(
-            GL_FRAMEBUFFER,
-            shadowFBO
+            GL_FRAMEBUFFER, shadowFBO
         );
 
         glFramebufferTexture2D(
             GL_FRAMEBUFFER,
             GL_DEPTH_ATTACHMENT,
             GL_TEXTURE_2D,
-            depthMap,
-            0
+            depthMap, 0
         );
 
-        // No color attachment needed
         glDrawBuffer(GL_NONE);
         glReadBuffer(GL_NONE);
 
@@ -427,21 +403,11 @@ int main()
             );
         }
 
-        glBindFramebuffer(
-            GL_FRAMEBUFFER, 0
-        );
-
-        glBindTexture(
-            GL_TEXTURE_2D, 0
-        );
-
-        std::cout
-            << "Shadow framebuffer initialized: "
-            << SHADOW_WIDTH << "x"
-            << SHADOW_HEIGHT << '\n';
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindTexture(GL_TEXTURE_2D, 0);
 
         // =====================================
-        // SUNLIGHT CONFIGURATION
+        // LIGHTING
         // =====================================
 
         glm::vec3 sunDirection = glm::normalize(
@@ -456,18 +422,6 @@ int main()
         float ambientStrength = 0.45f;
         float normalStrength = 1.0f;
 
-        // =====================================
-        // LIGHT-SPACE MATRIX
-        // =====================================
-
-        glm::vec3 lightTarget(
-            0.0f, 0.0f, 0.0f
-        );
-
-        glm::vec3 lightPosition =
-            lightTarget +
-            sunDirection * 50.0f;
-
         glm::mat4 lightProjection =
             glm::ortho(
                 -32.0f, 32.0f,
@@ -477,52 +431,31 @@ int main()
 
         glm::mat4 lightView =
             glm::lookAt(
-                lightPosition,
-                lightTarget,
-                glm::vec3(0.0f, 1.0f, 0.0f)
+                sunDirection * 50.0f,
+                glm::vec3(0),
+                glm::vec3(0, 1, 0)
             );
 
         glm::mat4 lightSpaceMatrix =
             lightProjection * lightView;
 
-        // =====================================
-        // MATERIAL SHADER CONFIGURATION
-        // =====================================
-
         shader.use();
 
-        setInt(
-            shader.ID, "diffuseTexture", 0
-        );
+        setInt(shader.ID, "diffuseTexture", 0);
+        setInt(shader.ID, "normalTexture", 1);
+        setInt(shader.ID, "roughnessTexture", 2);
+        setInt(shader.ID, "shadowMap", 3);
 
-        setInt(
-            shader.ID, "normalTexture", 1
-        );
-
-        setInt(
-            shader.ID, "roughnessTexture", 2
-        );
-
-        setInt(
-            shader.ID, "shadowMap", 3
+        setVector(
+            shader.ID, "sunDirection", sunDirection
         );
 
         setVector(
-            shader.ID,
-            "sunDirection",
-            sunDirection
-        );
-
-        setVector(
-            shader.ID,
-            "sunColor",
-            sunColor
+            shader.ID, "sunColor", sunColor
         );
 
         setFloat(
-            shader.ID,
-            "sunStrength",
-            sunStrength
+            shader.ID, "sunStrength", sunStrength
         );
 
         setFloat(
@@ -538,24 +471,82 @@ int main()
         );
 
         // =====================================
-        // FIRST-PERSON CAMERA
+        // STATIC SHADOW PASS
+        // =====================================
+
+        glViewport(
+            0, 0,
+            SHADOW_WIDTH, SHADOW_HEIGHT
+        );
+
+        glBindFramebuffer(
+            GL_FRAMEBUFFER, shadowFBO
+        );
+
+        glClear(GL_DEPTH_BUFFER_BIT);
+
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(1.5f, 2.0f);
+
+        shadowShader.use();
+
+        setMatrix(
+            shadowShader.ID,
+            "lightSpaceMatrix",
+            lightSpaceMatrix
+        );
+
+        // House shadows
+        for (const auto& placement : village)
+        {
+            setMatrix(
+                shadowShader.ID,
+                "model",
+                getHouseModel(placement)
+            );
+
+            if (placement.plaster)
+                plasterHouse.drawDepth();
+            else
+                stoneHouse.drawDepth();
+        }
+
+        // Church shadow
+        setMatrix(
+            shadowShader.ID,
+            "model",
+            churchModel
+        );
+
+        church.drawDepth();
+
+        // Fountain shadow
+        setMatrix(
+            shadowShader.ID,
+            "model",
+            fountainModel
+        );
+
+        fountain.drawDepth();
+
+        glDisable(GL_POLYGON_OFFSET_FILL);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+        // =====================================
+        // PLAYER CAMERA
         // =====================================
 
         Camera camera;
 
-        camera.position = glm::vec3(
-            0.0f, 1.7f, 16.0f
-        );
+        camera.position =
+            glm::vec3(0, 1.7f, 16);
 
         glfwSetInputMode(
             window,
             GLFW_CURSOR,
             GLFW_CURSOR_DISABLED
         );
-
-        // =====================================
-        // FRAME TIMING AND SETTINGS
-        // =====================================
 
         double lastFrame = glfwGetTime();
         double lastFPSUpdate = glfwGetTime();
@@ -569,83 +560,16 @@ int main()
         bool previousH = false;
 
         std::cout << "Village initialized\n";
-        std::cout << "HDR sky initialized\n";
-        std::cout << "Directional sunlight enabled\n";
-        std::cout << "Normal mapping enabled\n";
-        std::cout << "Shadow mapping enabled\n";
+        std::cout << "Houses: 6\n";
+        std::cout << "Church initialized\n";
+        std::cout << "Fountain initialized\n";
+        std::cout << "Village shadows generated\n";
 
         std::cout << "WASD: Move\n";
         std::cout << "Mouse: Look around\n";
         std::cout << "N: Toggle normal mapping\n";
         std::cout << "H: Toggle shadows\n";
         std::cout << "ESC: Exit\n";
-
-        // =====================================
-        // GENERATE STATIC SHADOW MAP
-        // =====================================
-
-        // Buildings and sunlight are currently
-        // stationary, so calculate the shadow
-        // map only once.
-
-        glViewport(
-            0, 0,
-            SHADOW_WIDTH,
-            SHADOW_HEIGHT
-        );
-
-        glBindFramebuffer(
-            GL_FRAMEBUFFER,
-            shadowFBO
-        );
-
-        glClear(GL_DEPTH_BUFFER_BIT);
-
-        glEnable(GL_POLYGON_OFFSET_FILL);
-
-        glPolygonOffset(
-            1.5f, 2.0f
-        );
-
-        shadowShader.use();
-
-        setMatrix(
-            shadowShader.ID,
-            "lightSpaceMatrix",
-            lightSpaceMatrix
-        );
-
-        // Render all buildings into depth map
-        for (const HousePlacement& placement
-             : village)
-        {
-            glm::mat4 model =
-                getHouseModel(placement);
-
-            setMatrix(
-                shadowShader.ID,
-                "model",
-                model
-            );
-
-            if (placement.plaster)
-            {
-                plasterHouse.drawDepth();
-            }
-            else
-            {
-                stoneHouse.drawDepth();
-            }
-        }
-
-        glDisable(GL_POLYGON_OFFSET_FILL);
-
-        glBindFramebuffer(
-            GL_FRAMEBUFFER, 0
-        );
-
-        std::cout
-            << "Village shadow map generated\n";
 
         // =====================================
         // MAIN GAME LOOP
@@ -663,10 +587,7 @@ int main()
                 );
             }
 
-            // =================================
-            // FRAME TIMING
-            // =================================
-
+            // Frame timing
             double currentFrame = glfwGetTime();
 
             float deltaTime = std::min(
@@ -678,6 +599,41 @@ int main()
 
             lastFrame = currentFrame;
 
+            glfwGetFramebufferSize(
+                window, &width, &height
+            );
+
+            if (width == 0 || height == 0)
+            {
+                glfwWaitEvents();
+                continue;
+            }
+
+            // =================================
+            // PLAYER INPUT
+            // =================================
+
+            camera.update(window, deltaTime);
+
+            bool currentN =
+                glfwGetKey(window, GLFW_KEY_N)
+                == GLFW_PRESS;
+
+            if (currentN && !previousN)
+                normalMapping = !normalMapping;
+
+            previousN = currentN;
+
+            bool currentH =
+                glfwGetKey(window, GLFW_KEY_H)
+                == GLFW_PRESS;
+
+            if (currentH && !previousH)
+                shadowsEnabled = !shadowsEnabled;
+
+            previousH = currentH;
+
+            // FPS counter
             frameCount++;
 
             double elapsed =
@@ -709,61 +665,11 @@ int main()
                 lastFPSUpdate = currentFrame;
             }
 
-            glfwGetFramebufferSize(
-                window, &width, &height
-            );
-
-            if (width == 0 || height == 0)
-            {
-                glfwWaitEvents();
-                continue;
-            }
-
             // =================================
-            // PLAYER INPUT
+            // PREPARE FRAME
             // =================================
 
-            camera.update(
-                window, deltaTime
-            );
-
-            bool currentN =
-                glfwGetKey(window, GLFW_KEY_N)
-                == GLFW_PRESS;
-
-            if (currentN && !previousN)
-            {
-                normalMapping = !normalMapping;
-
-                std::cout << "Normal mapping: "
-                    << (normalMapping ? "ON" : "OFF")
-                    << '\n';
-            }
-
-            previousN = currentN;
-
-            bool currentH =
-                glfwGetKey(window, GLFW_KEY_H)
-                == GLFW_PRESS;
-
-            if (currentH && !previousH)
-            {
-                shadowsEnabled = !shadowsEnabled;
-
-                std::cout << "Shadows: "
-                    << (shadowsEnabled ? "ON" : "OFF")
-                    << '\n';
-            }
-
-            previousH = currentH;
-
-            // =================================
-            // NORMAL SCREEN RENDERING
-            // =================================
-
-            glViewport(
-                0, 0, width, height
-            );
+            glViewport(0, 0, width, height);
 
             glClearColor(
                 0.48f, 0.65f, 0.82f, 1.0f
@@ -780,10 +686,8 @@ int main()
             glm::mat4 projection =
                 glm::perspective(
                     glm::radians(70.0f),
-                    static_cast<float>(width)
-                        / height,
-                    0.1f,
-                    150.0f
+                    static_cast<float>(width) / height,
+                    0.1f, 150.0f
                 );
 
             // =================================
@@ -795,64 +699,44 @@ int main()
 
             skyShader.use();
 
-            glm::mat4 inverseProjection =
-                glm::inverse(projection);
-
-            glm::mat3 inverseViewRotation =
-                glm::transpose(glm::mat3(view));
-
             setMatrix(
                 skyShader.ID,
                 "inverseProjection",
-                inverseProjection
+                glm::inverse(projection)
             );
+
+            glm::mat3 inverseViewRotation =
+                glm::transpose(glm::mat3(view));
 
             glUniformMatrix3fv(
                 glGetUniformLocation(
                     skyShader.ID,
                     "inverseViewRotation"
                 ),
-                1,
-                GL_FALSE,
-                glm::value_ptr(
-                    inverseViewRotation
-                )
+                1, GL_FALSE,
+                glm::value_ptr(inverseViewRotation)
             );
 
             glActiveTexture(GL_TEXTURE0);
-
-            glBindTexture(
-                GL_TEXTURE_2D,
-                skyTexture
-            );
+            glBindTexture(GL_TEXTURE_2D, skyTexture);
 
             glBindVertexArray(skyVAO);
-
-            glDrawArrays(
-                GL_TRIANGLES, 0, 3
-            );
-
+            glDrawArrays(GL_TRIANGLES, 0, 3);
             glBindVertexArray(0);
 
             glDepthMask(GL_TRUE);
             glEnable(GL_DEPTH_TEST);
 
             // =================================
-            // ACTIVATE ENVIRONMENT SHADER
+            // ENVIRONMENT SHADER
             // =================================
 
             shader.use();
 
-            setMatrix(
-                shader.ID,
-                "view",
-                view
-            );
+            setMatrix(shader.ID, "view", view);
 
             setMatrix(
-                shader.ID,
-                "projection",
-                projection
+                shader.ID, "projection", projection
             );
 
             setVector(
@@ -864,9 +748,7 @@ int main()
             setFloat(
                 shader.ID,
                 "normalStrength",
-                normalMapping
-                    ? normalStrength
-                    : 0.0f
+                normalMapping ? normalStrength : 0.0f
             );
 
             setInt(
@@ -875,32 +757,23 @@ int main()
                 shadowsEnabled ? 1 : 0
             );
 
-            // Shadow texture uses texture unit 3
             glActiveTexture(GL_TEXTURE3);
-
-            glBindTexture(
-                GL_TEXTURE_2D,
-                depthMap
-            );
+            glBindTexture(GL_TEXTURE_2D, depthMap);
 
             glActiveTexture(GL_TEXTURE0);
 
             // =================================
-            // RENDER COBBLESTONE GROUND
+            // RENDER GROUND
             // =================================
-
-            glm::mat4 model(1.0f);
 
             setMatrix(
                 shader.ID,
                 "model",
-                model
+                glm::mat4(1.0f)
             );
 
             setVector(
-                shader.ID,
-                "tint",
-                glm::vec3(1.0f)
+                shader.ID, "tint", glm::vec3(1)
             );
 
             bindMaterialMaps(
@@ -912,37 +785,50 @@ int main()
             ground.draw();
 
             // =================================
-            // RENDER VILLAGE BUILDINGS
+            // RENDER HOUSES
             // =================================
 
-            for (const HousePlacement& placement
-                 : village)
+            for (const auto& placement : village)
             {
-                model = getHouseModel(
-                    placement
-                );
-
                 setMatrix(
                     shader.ID,
                     "model",
-                    model
+                    getHouseModel(placement)
                 );
 
                 if (placement.plaster)
-                {
                     plasterHouse.draw(
-                        shader.ID,
-                        materials
+                        shader.ID, materials
                     );
-                }
                 else
-                {
                     stoneHouse.draw(
-                        shader.ID,
-                        materials
+                        shader.ID, materials
                     );
-                }
             }
+
+            // =================================
+            // RENDER CHURCH
+            // =================================
+
+            setMatrix(
+                shader.ID,
+                "model",
+                churchModel
+            );
+
+            church.draw(shader.ID, materials);
+
+            // =================================
+            // RENDER FOUNTAIN
+            // =================================
+
+            setMatrix(
+                shader.ID,
+                "model",
+                fountainModel
+            );
+
+            fountain.draw(shader.ID, materials);
 
             glfwSwapBuffers(window);
         }
@@ -953,22 +839,19 @@ int main()
 
         stoneHouse.destroy();
         plasterHouse.destroy();
+
+        church.destroy();
+        fountain.destroy();
+
         ground.destroy();
 
-        glDeleteVertexArrays(
-            1, &skyVAO
-        );
+        glDeleteVertexArrays(1, &skyVAO);
+        glDeleteFramebuffers(1, &shadowFBO);
 
-        glDeleteFramebuffers(
-            1, &shadowFBO
-        );
+        glDeleteTextures(1, &depthMap);
+        glDeleteTextures(1, &skyTexture);
 
-        glDeleteTextures(
-            1, &depthMap
-        );
-
-        for (const MaterialMaps& material
-             : materials)
+        for (const auto& material : materials)
         {
             unsigned int textures[] = {
                 material.diffuse,
@@ -976,14 +859,8 @@ int main()
                 material.roughness
             };
 
-            glDeleteTextures(
-                3, textures
-            );
+            glDeleteTextures(3, textures);
         }
-
-        glDeleteTextures(
-            1, &skyTexture
-        );
 
         shader.destroy();
         skyShader.destroy();
@@ -992,8 +869,7 @@ int main()
     catch (const std::exception& error)
     {
         std::cerr << "Error: "
-                  << error.what()
-                  << '\n';
+                  << error.what() << '\n';
 
         glfwDestroyWindow(window);
         glfwTerminate();

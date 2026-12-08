@@ -29,6 +29,7 @@ add_executable(frontline_1944
     src/ground.cpp
     src/camera.cpp
     src/house.cpp
+    src/landmark.cpp
 )
 
 # Project headers
