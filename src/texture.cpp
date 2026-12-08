@@ -226,3 +226,70 @@ unsigned int loadHDRTexture(const char* path)
 
     return textureID;
 }
+void bindMaterialMaps(
+    unsigned int shaderID,
+    unsigned int diffuseTexture,
+    const std::vector<MaterialMaps>& materials)
+{
+    unsigned int normal = 0;
+    unsigned int roughness = 0;
+
+    // Find maps belonging to the diffuse texture
+    for (const MaterialMaps& material : materials)
+    {
+        if (material.diffuse == diffuseTexture)
+        {
+            normal = material.normal;
+            roughness = material.roughness;
+            break;
+        }
+    }
+
+    bool useTexture = diffuseTexture != 0;
+
+    bool hasMaps =
+        useTexture &&
+        normal != 0 &&
+        roughness != 0;
+
+    glUniform1i(
+        glGetUniformLocation(
+            shaderID, "useTexture"
+        ),
+        useTexture
+    );
+
+    glUniform1i(
+        glGetUniformLocation(
+            shaderID, "hasMaterialMaps"
+        ),
+        hasMaps
+    );
+
+    // Diffuse texture: unit 0
+    glActiveTexture(GL_TEXTURE0);
+
+    glBindTexture(
+        GL_TEXTURE_2D,
+        diffuseTexture
+    );
+
+    // Normal texture: unit 1
+    glActiveTexture(GL_TEXTURE1);
+
+    glBindTexture(
+        GL_TEXTURE_2D,
+        normal
+    );
+
+    // Roughness texture: unit 2
+    glActiveTexture(GL_TEXTURE2);
+
+    glBindTexture(
+        GL_TEXTURE_2D,
+        roughness
+    );
+
+    // Restore default texture unit
+    glActiveTexture(GL_TEXTURE0);
+}

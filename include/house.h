@@ -4,6 +4,8 @@
 #include <glm/glm.hpp>
 #include <vector>
 
+#include "texture.h"
+
 class House
 {
 public:
@@ -14,7 +16,11 @@ public:
         unsigned int plaster
     );
 
-    void draw(unsigned int shaderID) const;
+    void draw(
+        unsigned int shaderID,
+        const std::vector<MaterialMaps>& materials
+    ) const;
+
     void destroy();
 
 private:

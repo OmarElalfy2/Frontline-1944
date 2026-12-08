@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <algorithm>
 #include <string>
+#include <vector>
 
 const int WIDTH = 1280;
 const int HEIGHT = 720;
@@ -32,6 +33,79 @@ void framebufferSizeCallback(
     GLFWwindow*, int width, int height)
 {
     glViewport(0, 0, width, height);
+}
+
+// Load all three maps for a material
+MaterialMaps loadMaterial(const std::string& name)
+{
+    std::string base = "assets/textures/" + name;
+
+    MaterialMaps material;
+
+    material.diffuse = loadTexture(
+        (base + ".jpg").c_str()
+    );
+
+    material.normal = loadTexture(
+        (base + "_normal.jpg").c_str()
+    );
+
+    material.roughness = loadTexture(
+        (base + "_roughness.jpg").c_str()
+    );
+
+    return material;
+}
+
+// Upload a matrix to a shader
+void setMatrix(
+    unsigned int shaderID,
+    const char* name,
+    const glm::mat4& matrix)
+{
+    glUniformMatrix4fv(
+        glGetUniformLocation(shaderID, name),
+        1,
+        GL_FALSE,
+        glm::value_ptr(matrix)
+    );
+}
+
+// Upload a vector to a shader
+void setVector(
+    unsigned int shaderID,
+    const char* name,
+    const glm::vec3& vector)
+{
+    glUniform3fv(
+        glGetUniformLocation(shaderID, name),
+        1,
+        glm::value_ptr(vector)
+    );
+}
+
+// Upload a float to a shader
+void setFloat(
+    unsigned int shaderID,
+    const char* name,
+    float value)
+{
+    glUniform1f(
+        glGetUniformLocation(shaderID, name),
+        value
+    );
+}
+
+// Upload an integer to a shader
+void setInt(
+    unsigned int shaderID,
+    const char* name,
+    int value)
+{
+    glUniform1i(
+        glGetUniformLocation(shaderID, name),
+        value
+    );
 }
 
 int main()
@@ -77,6 +151,10 @@ int main()
     }
 
     glfwMakeContextCurrent(window);
+
+    // =========================================
+    // GLAD INITIALIZATION
+    // =========================================
 
     if (!gladLoadGL(
         (GLADloadfunc)glfwGetProcAddress))
@@ -131,68 +209,59 @@ int main()
         );
 
         // =====================================
-        // ENVIRONMENT TEXTURES
+        // LOAD MATERIALS
         // =====================================
 
-        unsigned int groundTexture = loadTexture(
-            "assets/textures/ground.jpg"
-        );
+        MaterialMaps groundMaterial =
+            loadMaterial("ground");
 
-        unsigned int wallTexture = loadTexture(
-            "assets/textures/wall.jpg"
-        );
+        MaterialMaps wallMaterial =
+            loadMaterial("wall");
 
-        unsigned int roofTexture = loadTexture(
-            "assets/textures/roof.jpg"
-        );
+        MaterialMaps roofMaterial =
+            loadMaterial("roof");
 
-        unsigned int plasterTexture = loadTexture(
-            "assets/textures/plaster.jpg"
-        );
+        MaterialMaps plasterMaterial =
+            loadMaterial("plaster");
 
-        unsigned int woodTexture = loadTexture(
-            "assets/textures/wood.jpg"
-        );
+        MaterialMaps woodMaterial =
+            loadMaterial("wood");
+
+        const std::vector<MaterialMaps> materials = {
+            groundMaterial,
+            wallMaterial,
+            roofMaterial,
+            plasterMaterial,
+            woodMaterial
+        };
+
+        std::cout
+            << "All 15 material textures loaded\n";
 
         // =====================================
         // HDR SKY
         // =====================================
 
-        unsigned int skyTexture = loadHDRTexture(
-            "assets/skybox/sky.hdr"
-        );
+        unsigned int skyTexture =
+            loadHDRTexture(
+                "assets/skybox/sky.hdr"
+            );
 
-        // Core Profile requires a VAO,
-        // even when vertices come from the shader.
         unsigned int skyVAO;
 
         glGenVertexArrays(1, &skyVAO);
 
         skyShader.use();
 
-        glUniform1i(
-            glGetUniformLocation(
-                skyShader.ID, "skyTexture"
-            ),
-            0
+        setInt(
+            skyShader.ID,
+            "skyTexture", 0
         );
 
-        glUniform1f(
-            glGetUniformLocation(
-                skyShader.ID, "exposure"
-            ),
-            1.0f
+        setFloat(
+            skyShader.ID,
+            "exposure", 1.0f
         );
-
-        int skyProjectionLocation =
-            glGetUniformLocation(
-                skyShader.ID, "inverseProjection"
-            );
-
-        int skyRotationLocation =
-            glGetUniformLocation(
-                skyShader.ID, "inverseViewRotation"
-            );
 
         // =====================================
         // CREATE ENVIRONMENT
@@ -201,17 +270,17 @@ int main()
         Ground ground;
 
         House stoneHouse(
-            wallTexture,
-            roofTexture,
-            woodTexture,
-            plasterTexture
+            wallMaterial.diffuse,
+            roofMaterial.diffuse,
+            woodMaterial.diffuse,
+            plasterMaterial.diffuse
         );
 
         House plasterHouse(
-            plasterTexture,
-            roofTexture,
-            woodTexture,
-            wallTexture
+            plasterMaterial.diffuse,
+            roofMaterial.diffuse,
+            woodMaterial.diffuse,
+            wallMaterial.diffuse
         );
 
         // =====================================
@@ -219,53 +288,84 @@ int main()
         // =====================================
 
         const HousePlacement village[] = {
+
+            // Left side
             {{-12.0f, 0.0f, -10.0f}, 90.0f, false},
             {{-12.0f, 0.0f,   0.0f}, 90.0f, true},
             {{-12.0f, 0.0f,  10.0f}, 90.0f, false},
 
+            // Right side
             {{12.0f, 0.0f, -10.0f}, -90.0f, true},
             {{12.0f, 0.0f,   0.0f}, -90.0f, false},
             {{12.0f, 0.0f,  10.0f}, -90.0f, true},
 
+            // Far end
             {{0.0f, 0.0f, -15.0f}, 0.0f, false}
         };
 
         // =====================================
-        // ENVIRONMENT SHADER UNIFORMS
+        // MATERIAL SHADER CONFIGURATION
         // =====================================
 
         shader.use();
 
-        int modelLocation =
-            glGetUniformLocation(
-                shader.ID, "model"
-            );
+        setInt(
+            shader.ID, "diffuseTexture", 0
+        );
 
-        int viewLocation =
-            glGetUniformLocation(
-                shader.ID, "view"
-            );
+        setInt(
+            shader.ID, "normalTexture", 1
+        );
 
-        int projectionLocation =
-            glGetUniformLocation(
-                shader.ID, "projection"
-            );
+        setInt(
+            shader.ID, "roughnessTexture", 2
+        );
 
-        int tintLocation =
-            glGetUniformLocation(
-                shader.ID, "tint"
-            );
+        // =====================================
+        // SUNLIGHT CONFIGURATION
+        // =====================================
 
-        int useTextureLocation =
-            glGetUniformLocation(
-                shader.ID, "useTexture"
-            );
+        glm::vec3 sunDirection = glm::normalize(
+            glm::vec3(-0.6f, 0.9f, 0.4f)
+        );
 
-        glUniform1i(
-            glGetUniformLocation(
-                shader.ID, "diffuseTexture"
-            ),
-            0
+        glm::vec3 sunColor(
+            1.0f, 0.94f, 0.82f
+        );
+
+        float sunStrength = 0.9f;
+        float ambientStrength = 0.45f;
+
+        float normalStrength = 1.0f;
+
+        setVector(
+            shader.ID,
+            "sunDirection",
+            sunDirection
+        );
+
+        setVector(
+            shader.ID,
+            "sunColor",
+            sunColor
+        );
+
+        setFloat(
+            shader.ID,
+            "sunStrength",
+            sunStrength
+        );
+
+        setFloat(
+            shader.ID,
+            "ambientStrength",
+            ambientStrength
+        );
+
+        setFloat(
+            shader.ID,
+            "normalStrength",
+            normalStrength
         );
 
         // =====================================
@@ -284,16 +384,28 @@ int main()
             GLFW_CURSOR_DISABLED
         );
 
+        // =====================================
+        // FRAME TIMING
+        // =====================================
+
         double lastFrame = glfwGetTime();
         double lastFPSUpdate = glfwGetTime();
 
         int frameCount = 0;
 
+        bool normalMapping = true;
+        bool previousN = false;
+
         std::cout << "Village initialized\n";
         std::cout << "Buildings: 7\n";
         std::cout << "HDR sky initialized\n";
+        std::cout << "Directional sunlight enabled\n";
+        std::cout << "Normal mapping enabled\n";
+        std::cout << "Roughness mapping enabled\n";
+
         std::cout << "WASD: Move\n";
         std::cout << "Mouse: Look around\n";
+        std::cout << "N: Toggle normal mapping\n";
         std::cout << "ESC: Exit\n";
 
         // =====================================
@@ -312,7 +424,10 @@ int main()
                 );
             }
 
-            // Frame timing
+            // =================================
+            // FRAME TIMING
+            // =================================
+
             double currentFrame = glfwGetTime();
 
             float deltaTime = std::min(
@@ -340,6 +455,10 @@ int main()
                     "Frontline 1944 | FPS: "
                     + std::to_string(fps);
 
+                title += normalMapping
+                    ? " | Normal Maps: ON"
+                    : " | Normal Maps: OFF";
+
                 glfwSetWindowTitle(
                     window, title.c_str()
                 );
@@ -347,6 +466,10 @@ int main()
                 frameCount = 0;
                 lastFPSUpdate = currentFrame;
             }
+
+            // =================================
+            // WINDOW DIMENSIONS
+            // =================================
 
             glfwGetFramebufferSize(
                 window, &width, &height
@@ -358,7 +481,32 @@ int main()
                 continue;
             }
 
+            // =================================
+            // PLAYER INPUT
+            // =================================
+
             camera.update(window, deltaTime);
+
+            bool currentN =
+                glfwGetKey(window, GLFW_KEY_N)
+                == GLFW_PRESS;
+
+            // Toggle once per key press
+            if (currentN && !previousN)
+            {
+                normalMapping = !normalMapping;
+
+                std::cout
+                    << "Normal mapping: "
+                    << (normalMapping ? "ON" : "OFF")
+                    << '\n';
+            }
+
+            previousN = currentN;
+
+            // =================================
+            // CLEAR SCREEN
+            // =================================
 
             glViewport(0, 0, width, height);
 
@@ -388,10 +536,9 @@ int main()
                 );
 
             // =================================
-            // RENDER SKY
+            // RENDER HDR SKY
             // =================================
 
-            // Sky must not write to the depth buffer.
             glDisable(GL_DEPTH_TEST);
             glDepthMask(GL_FALSE);
 
@@ -400,37 +547,42 @@ int main()
             glm::mat4 inverseProjection =
                 glm::inverse(projection);
 
-            // Remove camera position from the sky.
             glm::mat3 inverseViewRotation =
                 glm::transpose(glm::mat3(view));
 
-            glUniformMatrix4fv(
-                skyProjectionLocation,
-                1,
-                GL_FALSE,
-                glm::value_ptr(inverseProjection)
+            setMatrix(
+                skyShader.ID,
+                "inverseProjection",
+                inverseProjection
             );
 
             glUniformMatrix3fv(
-                skyRotationLocation,
+                glGetUniformLocation(
+                    skyShader.ID,
+                    "inverseViewRotation"
+                ),
                 1,
                 GL_FALSE,
-                glm::value_ptr(inverseViewRotation)
+                glm::value_ptr(
+                    inverseViewRotation
+                )
             );
 
             glActiveTexture(GL_TEXTURE0);
 
             glBindTexture(
-                GL_TEXTURE_2D, skyTexture
+                GL_TEXTURE_2D,
+                skyTexture
             );
 
             glBindVertexArray(skyVAO);
 
-            glDrawArrays(GL_TRIANGLES, 0, 3);
+            glDrawArrays(
+                GL_TRIANGLES, 0, 3
+            );
 
             glBindVertexArray(0);
 
-            // Restore depth testing for 3D objects.
             glDepthMask(GL_TRUE);
             glEnable(GL_DEPTH_TEST);
 
@@ -440,44 +592,54 @@ int main()
 
             shader.use();
 
-            glUniformMatrix4fv(
-                viewLocation,
-                1, GL_FALSE,
-                glm::value_ptr(view)
+            setMatrix(
+                shader.ID,
+                "view",
+                view
             );
 
-            glUniformMatrix4fv(
-                projectionLocation,
-                1, GL_FALSE,
-                glm::value_ptr(projection)
+            setMatrix(
+                shader.ID,
+                "projection",
+                projection
+            );
+
+            setVector(
+                shader.ID,
+                "cameraPosition",
+                camera.position
+            );
+
+            setFloat(
+                shader.ID,
+                "normalStrength",
+                normalMapping
+                    ? normalStrength
+                    : 0.0f
             );
 
             // =================================
-            // RENDER GROUND
+            // RENDER COBBLESTONE GROUND
             // =================================
 
             glm::mat4 model(1.0f);
 
-            glUniformMatrix4fv(
-                modelLocation,
-                1, GL_FALSE,
-                glm::value_ptr(model)
+            setMatrix(
+                shader.ID,
+                "model",
+                model
             );
 
-            glUniform3f(
-                tintLocation,
-                1.0f, 1.0f, 1.0f
+            setVector(
+                shader.ID,
+                "tint",
+                glm::vec3(1.0f)
             );
 
-            glUniform1i(
-                useTextureLocation, 1
-            );
-
-            glActiveTexture(GL_TEXTURE0);
-
-            glBindTexture(
-                GL_TEXTURE_2D,
-                groundTexture
+            bindMaterialMaps(
+                shader.ID,
+                groundMaterial.diffuse,
+                materials
             );
 
             ground.draw();
@@ -499,22 +661,30 @@ int main()
                     glm::radians(
                         placement.rotation
                     ),
-                    glm::vec3(0.0f, 1.0f, 0.0f)
+                    glm::vec3(
+                        0.0f, 1.0f, 0.0f
+                    )
                 );
 
-                glUniformMatrix4fv(
-                    modelLocation,
-                    1, GL_FALSE,
-                    glm::value_ptr(model)
+                setMatrix(
+                    shader.ID,
+                    "model",
+                    model
                 );
 
                 if (placement.plaster)
                 {
-                    plasterHouse.draw(shader.ID);
+                    plasterHouse.draw(
+                        shader.ID,
+                        materials
+                    );
                 }
                 else
                 {
-                    stoneHouse.draw(shader.ID);
+                    stoneHouse.draw(
+                        shader.ID,
+                        materials
+                    );
                 }
             }
 
@@ -531,16 +701,19 @@ int main()
 
         glDeleteVertexArrays(1, &skyVAO);
 
-        unsigned int textures[] = {
-            groundTexture,
-            wallTexture,
-            roofTexture,
-            plasterTexture,
-            woodTexture,
-            skyTexture
-        };
+        for (const MaterialMaps& material
+             : materials)
+        {
+            unsigned int textures[] = {
+                material.diffuse,
+                material.normal,
+                material.roughness
+            };
 
-        glDeleteTextures(6, textures);
+            glDeleteTextures(3, textures);
+        }
+
+        glDeleteTextures(1, &skyTexture);
 
         shader.destroy();
         skyShader.destroy();

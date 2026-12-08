@@ -528,36 +528,34 @@ House::House(
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
-void House::draw(unsigned int shaderID) const
+void House::draw(
+    unsigned int shaderID,
+    const std::vector<MaterialMaps>& materials
+) const
 {
     int tintLocation = glGetUniformLocation(
         shaderID, "tint"
     );
 
-    int textureLocation = glGetUniformLocation(
-        shaderID, "useTexture"
-    );
-
     glBindVertexArray(VAO);
-    glActiveTexture(GL_TEXTURE0);
 
     for (const Part& part : parts)
     {
+        // Set material tint
         glUniform3fv(
-            tintLocation, 1,
+            tintLocation,
+            1,
             glm::value_ptr(part.tint)
         );
 
-        glUniform1i(
-            textureLocation,
-            part.texture != 0
+        // Bind diffuse, normal and roughness maps
+        bindMaterialMaps(
+            shaderID,
+            part.texture,
+            materials
         );
 
-        glBindTexture(
-            GL_TEXTURE_2D,
-            part.texture
-        );
-
+        // Render material batch
         glDrawArrays(
             GL_TRIANGLES,
             part.first,
