@@ -111,7 +111,7 @@ public:
     }
     void load(const fs::path& path,int limit) {
         Assimp::Importer importer;
-        const aiScene* scene=importer.ReadFile(path.string(),aiProcess_Triangulate|aiProcess_JoinIdenticalVertices|aiProcess_PreTransformVertices|aiProcess_ValidateDataStructure);
+        const aiScene* scene=importer.ReadFile(path.string(),aiProcess_Triangulate|aiProcess_JoinIdenticalVertices|aiProcess_GenSmoothNormals|aiProcess_PreTransformVertices|aiProcess_ValidateDataStructure);
         if(!scene || !scene->mNumMeshes) throw std::runtime_error(importer.GetErrorString());
         surfaces.resize(scene->mNumMaterials);
         std::set<unsigned> used; for(unsigned i=0;i<scene->mNumMeshes;++i)used.insert(scene->mMeshes[i]->mMaterialIndex);
@@ -131,16 +131,37 @@ public:
         size_t triangles=0;
         for(unsigned i=0;i<scene->mNumMeshes;++i) {
             const aiMesh* m=scene->mMeshes[i]; std::vector<float> v; std::vector<unsigned> indices;
-            v.reserve(size_t(m->mNumVertices)*5);
-            for(unsigned j=0;j<m->mNumVertices;++j){const auto& p=m->mVertices[j]; glm::vec3 q(p.x,p.y,p.z);low=glm::min(low,q);high=glm::max(high,q);aiVector3D uv=m->HasTextureCoords(0)?m->mTextureCoords[0][j]:aiVector3D();v.insert(v.end(),{p.x,p.y,p.z,uv.x,uv.y});}
+            v.reserve(size_t(m->mNumVertices)*8);
+            for(unsigned j=0;j<m->mNumVertices;++j){const auto& p=m->mVertices[j]; glm::vec3 q(p.x,p.y,p.z);low=glm::min(low,q);high=glm::max(high,q);aiVector3D uv=m->HasTextureCoords(0)?m->mTextureCoords[0][j]:aiVector3D();
+    aiVector3D normal = m->HasNormals()
+        ? m->mNormals[j]
+        : aiVector3D(0,0,0);
+
+    v.insert(v.end(),{
+        p.x,p.y,p.z,
+        uv.x,uv.y,
+        normal.x,normal.y,normal.z
+    });
+    }
             for(unsigned j=0;j<m->mNumFaces;++j)if(m->mFaces[j].mNumIndices==3)for(unsigned k=0;k<3;++k)indices.push_back(m->mFaces[j].mIndices[k]);
             if(indices.empty())continue;
             Mesh gpu;gpu.count=static_cast<GLsizei>(indices.size());gpu.material=m->mMaterialIndex;
             glGenVertexArrays(1,&gpu.vao);glGenBuffers(1,&gpu.vbo);glGenBuffers(1,&gpu.ebo);
             glBindVertexArray(gpu.vao);glBindBuffer(GL_ARRAY_BUFFER,gpu.vbo);glBufferData(GL_ARRAY_BUFFER,v.size()*sizeof(float),v.data(),GL_STATIC_DRAW);
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,gpu.ebo);glBufferData(GL_ELEMENT_ARRAY_BUFFER,indices.size()*sizeof(unsigned),indices.data(),GL_STATIC_DRAW);
-            glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,5*sizeof(float),nullptr);glEnableVertexAttribArray(0);
-            glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,5*sizeof(float),reinterpret_cast<void*>(3*sizeof(float)));glEnableVertexAttribArray(1);glBindVertexArray(0);
+            glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,8*sizeof(float),nullptr);glEnableVertexAttribArray(0);
+            glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,8*sizeof(float),reinterpret_cast<void*>(3*sizeof(float)));
+    glEnableVertexAttribArray(1);
+
+    glVertexAttribPointer(
+        2,3,GL_FLOAT,GL_FALSE,
+        8*sizeof(float),
+        reinterpret_cast<void*>(5*sizeof(float))
+    );
+
+    glEnableVertexAttribArray(2);
+    glBindVertexArray(0);
+    
             meshes.push_back(gpu);triangles+=indices.size()/3;
         }
         if(meshes.empty()||!std::isfinite(high.y-low.y)||high.y-low.y<1e-5f)throw std::runtime_error("No usable model geometry");
@@ -156,12 +177,31 @@ public:
         glUniformMatrix4fv(glGetUniformLocation(shader,"model"),1,GL_FALSE,glm::value_ptr(matrix));
         for(const auto& m:meshes){const auto& s=surfaces[m.material];
             if(depth){glUniform1i(glGetUniformLocation(shader,"alphaCutout"),s.cutout);glUniform1i(glGetUniformLocation(shader,"shadowAlphaTexture"),0);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,s.maps.diffuse);}
-            else {glUniform3fv(glGetUniformLocation(shader,"tint"),1,glm::value_ptr(s.tint));
+            
+    else {
+        glUniform1i(
+            glGetUniformLocation(shader,"useVertexNormals"),
+            1
+        );
+
+        glUniform3fv(glGetUniformLocation(shader,"tint")
+    ,1,glm::value_ptr(s.tint));
                 // One material per call avoids ambiguity for shared diffuse IDs.
                 bindMaterialMaps(shader,s.maps.diffuse,std::vector<MaterialMaps>{s.maps});}
             glBindVertexArray(m.vao);glDrawElements(GL_TRIANGLES,m.count,GL_UNSIGNED_INT,nullptr);
         }
-        glBindVertexArray(0);if(depth)glUniform1i(glGetUniformLocation(shader,"alphaCutout"),0);
+        
+    glBindVertexArray(0);
+
+    if(depth)
+        glUniform1i(
+            glGetUniformLocation(shader,"alphaCutout"),0
+        );
+    else
+        glUniform1i(
+            glGetUniformLocation(shader,"useVertexNormals"),0
+        );
+    
     }
 };
 struct Placement { std::string key; glm::vec3 pos; float yaw; glm::vec3 target; };
