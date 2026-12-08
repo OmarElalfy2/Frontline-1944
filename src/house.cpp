@@ -1,4 +1,5 @@
 #include "house.h"
+#include "world_models.h"
 
 #include <glm/gtc/type_ptr.hpp>
 
@@ -533,6 +534,7 @@ void House::draw(
     const std::vector<MaterialMaps>& materials
 ) const
 {
+    if (importedWorldHas("houses")) return;
     int tintLocation = glGetUniformLocation(
         shaderID, "tint"
     );
@@ -576,6 +578,7 @@ void House::destroy()
 }
 void House::drawDepth() const
 {
+    if (importedWorldHas("houses")) return;
     if (parts.empty())
         return;
 

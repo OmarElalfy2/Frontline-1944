@@ -14,6 +14,64 @@
 #include <stdexcept>
 #include <string>
 
+
+// Detect anisotropic texture filtering support.
+static float getTextureAnisotropy()
+{
+    static const float level = []() -> float
+    {
+        GLint major = 0;
+        GLint minor = 0;
+
+        glGetIntegerv(GL_MAJOR_VERSION, &major);
+        glGetIntegerv(GL_MINOR_VERSION, &minor);
+
+        bool supported =
+            major > 4 || (major == 4 && minor >= 6);
+
+        GLint count = 0;
+        glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+
+        for (int i = 0; i < count && !supported; i++)
+        {
+            const char* name =
+                reinterpret_cast<const char*>(
+                    glGetStringi(GL_EXTENSIONS, i)
+                );
+
+            if (!name)
+                continue;
+
+            std::string extension(name);
+
+            if (extension == "GL_EXT_texture_filter_anisotropic" ||
+                extension == "GL_ARB_texture_filter_anisotropic")
+            {
+                supported = true;
+            }
+        }
+
+        if (!supported)
+            return 1.0f;
+
+        constexpr GLenum MAX_ANISOTROPY = 0x84FF;
+
+        float maximum = 1.0f;
+
+        glGetFloatv(MAX_ANISOTROPY, &maximum);
+
+        float selected =
+            maximum < 16.0f ? maximum : 16.0f;
+
+        std::cout << "Anisotropic filtering: "
+                  << selected << "x" << std::endl;
+
+        return selected;
+    }();
+
+    return level;
+}
+
 unsigned int loadTexture(const char* path)
 {
     int width, height, channels;
@@ -120,6 +178,21 @@ unsigned int loadTexture(const char* path)
 
     // Generate smaller versions of the texture
     glGenerateMipmap(GL_TEXTURE_2D);
+
+    // Improve texture sharpness at viewing angles.
+    float anisotropy = getTextureAnisotropy();
+
+    if (anisotropy > 1.0f)
+    {
+        constexpr GLenum TEXTURE_ANISOTROPY = 0x84FE;
+
+        glTexParameterf(
+            GL_TEXTURE_2D,
+            TEXTURE_ANISOTROPY,
+            anisotropy
+        );
+    }
+
 
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 

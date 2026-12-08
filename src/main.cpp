@@ -13,12 +13,16 @@
 #include "camera.h"
 #include "house.h"
 #include "landmark.h"
+#include "props.h"
+#include "scenery.h"
+#include "world_models.h"
 
 #include <iostream>
 #include <stdexcept>
 #include <algorithm>
 #include <string>
 #include <vector>
+#include <fstream>
 
 const int WIDTH = 1280;
 const int HEIGHT = 720;
@@ -43,15 +47,36 @@ void framebufferSizeCallback(
 // MATERIAL LOADING
 // =============================================
 
+std::string resolveTexturePath(const std::string& base)
+{
+    const char* extensions[] = {
+        ".jpg", ".png", ".jpeg",
+        ".JPG", ".PNG", ".JPEG"
+    };
+
+    for (const char* ext : extensions)
+    {
+        std::string path = base + ext;
+        std::ifstream file(path, std::ios::binary);
+
+        if (file.good())
+            return path;
+    }
+
+    throw std::runtime_error(
+        "Texture file not found for base path: " + base
+    );
+}
+
 MaterialMaps loadMaterial(const std::string& name)
 {
     std::string base =
         "assets/textures/" + name;
 
     return {
-        loadTexture((base + ".jpg").c_str()),
-        loadTexture((base + "_normal.jpg").c_str()),
-        loadTexture((base + "_roughness.jpg").c_str())
+        loadTexture(resolveTexturePath(base).c_str()),
+        loadTexture(resolveTexturePath(base + "_normal").c_str()),
+        loadTexture(resolveTexturePath(base + "_roughness").c_str())
     };
 }
 
@@ -234,12 +259,24 @@ int main()
         MaterialMaps woodMaterial =
             loadMaterial("wood");
 
+        MaterialMaps grassMaterial =
+            loadMaterial("grass");
+
+        MaterialMaps barkMaterial =
+            loadMaterial("maple_bark");
+
+        MaterialMaps leafMaterial =
+            loadMaterial("maple_leaf");
+
         const std::vector<MaterialMaps> materials = {
             groundMaterial,
             wallMaterial,
             roofMaterial,
             plasterMaterial,
-            woodMaterial
+            woodMaterial,
+            grassMaterial,
+            barkMaterial,
+            leafMaterial
         };
 
         // =====================================
@@ -294,12 +331,30 @@ int main()
             plasterMaterial.diffuse
         );
 
+        // Environmental props
+        WorldModels world;
+
+        Props props(
+            woodMaterial.diffuse,
+            wallMaterial.diffuse,
+            plasterMaterial.diffuse
+        );
+
+        Scenery scenery(
+            grassMaterial.diffuse,
+            barkMaterial.diffuse,
+            leafMaterial.diffuse,
+            wallMaterial.diffuse,
+            plasterMaterial.diffuse
+        );
+
+        std::cout << "Village scenery initialized\n";
+
         // =====================================
         // VILLAGE LAYOUT
         // =====================================
 
         const HousePlacement village[] = {
-
             {{-12, 0, -10}, 90, false},
             {{-12, 0,   0}, 90, true},
             {{-12, 0,  10}, 90, false},
@@ -316,6 +371,9 @@ int main()
             );
 
         const glm::mat4 fountainModel =
+            glm::mat4(1.0f);
+
+        const glm::mat4 propsModel =
             glm::mat4(1.0f);
 
         // =====================================
@@ -407,7 +465,7 @@ int main()
         glBindTexture(GL_TEXTURE_2D, 0);
 
         // =====================================
-        // LIGHTING
+        // SUNLIGHT
         // =====================================
 
         glm::vec3 sunDirection = glm::normalize(
@@ -518,7 +576,7 @@ int main()
             churchModel
         );
 
-        church.drawDepth();
+        if (!world.has("church")) church.drawDepth();
 
         // Fountain shadow
         setMatrix(
@@ -527,7 +585,28 @@ int main()
             fountainModel
         );
 
-        fountain.drawDepth();
+        if (!world.has("fountain")) fountain.drawDepth();
+
+        // Environmental prop shadows
+        setMatrix(
+            shadowShader.ID,
+            "model",
+            propsModel
+        );
+
+        props.drawDepth();
+
+        setMatrix(
+            shadowShader.ID,
+            "model",
+            glm::mat4(1.0f)
+        );
+
+        scenery.drawDepth(
+            shadowShader.ID,
+            leafMaterial.diffuse
+        );
+        world.drawDepth(shadowShader.ID);
 
         glDisable(GL_POLYGON_OFFSET_FILL);
 
@@ -563,6 +642,7 @@ int main()
         std::cout << "Houses: 6\n";
         std::cout << "Church initialized\n";
         std::cout << "Fountain initialized\n";
+        std::cout << "Environmental props initialized\n";
         std::cout << "Village shadows generated\n";
 
         std::cout << "WASD: Move\n";
@@ -587,7 +667,6 @@ int main()
                 );
             }
 
-            // Frame timing
             double currentFrame = glfwGetTime();
 
             float deltaTime = std::min(
@@ -633,7 +712,10 @@ int main()
 
             previousH = currentH;
 
-            // FPS counter
+            // =================================
+            // FPS COUNTER
+            // =================================
+
             frameCount++;
 
             double elapsed =
@@ -736,7 +818,9 @@ int main()
             setMatrix(shader.ID, "view", view);
 
             setMatrix(
-                shader.ID, "projection", projection
+                shader.ID,
+                "projection",
+                projection
             );
 
             setVector(
@@ -816,7 +900,7 @@ int main()
                 churchModel
             );
 
-            church.draw(shader.ID, materials);
+            if (!world.has("church")) church.draw(shader.ID, materials);
 
             // =================================
             // RENDER FOUNTAIN
@@ -828,7 +912,28 @@ int main()
                 fountainModel
             );
 
-            fountain.draw(shader.ID, materials);
+            if (!world.has("fountain")) fountain.draw(shader.ID, materials);
+
+            // =================================
+            // RENDER ENVIRONMENTAL PROPS
+            // =================================
+
+            setMatrix(
+                shader.ID,
+                "model",
+                propsModel
+            );
+
+            props.draw(shader.ID, materials);
+
+            setMatrix(
+                shader.ID,
+                "model",
+                glm::mat4(1.0f)
+            );
+
+            scenery.draw(shader.ID, materials);
+            world.draw(shader.ID);
 
             glfwSwapBuffers(window);
         }
@@ -843,6 +948,9 @@ int main()
         church.destroy();
         fountain.destroy();
 
+        props.destroy();
+        scenery.destroy();
+        world.destroy();
         ground.destroy();
 
         glDeleteVertexArrays(1, &skyVAO);

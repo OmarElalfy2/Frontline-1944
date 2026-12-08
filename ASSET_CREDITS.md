@@ -15,3 +15,23 @@ Maps: Diffuse, Normal (OpenGL), Roughness
 
 
 Wood: https://polyhaven.com/a/weathered_planks (CC0)
+
+grass: https://polyhaven.com/a/leafy_grass (CC0)
+
+bark: https://polyhaven.com/a/bark_brown_01 (CC0)
+
+## Imported world models
+
+- French House WW2 — Thomas Visonà; https://sketchfab.com/3d-models/french-house-ww2-b79fc74625354c2c8b693ae3b5645cf0; CC BY (verify exact license version before publishing). Imported, scaled and rendered with alpha cutout where needed.
+
+- Old French house low poly — Valerij Dančenko; https://sketchfab.com/3d-models/old-french-house-low-poly-4209fe28889942c8bbb9a4c0a9ffee20; CC BY (verify exact license version before publishing). Imported, scaled and rendered with alpha cutout where needed.
+
+- Church — Tiago Lopes; https://sketchfab.com/3d-models/church-867a847b67364484bf44912e1af190af; CC BY (verify exact license version before publishing). Imported, scaled and rendered with alpha cutout where needed.
+
+- Fountain | Low Poly Stone Fountain — Model Wala; https://sketchfab.com/3d-models/fountain-low-poly-stone-fountain-93aff8db39e84a788723ce5d891120c1; CC BY (verify exact license version before publishing). Imported, scaled and rendered with alpha cutout where needed.
+
+- Dirty stones pile — matousekfoto; https://sketchfab.com/3d-models/dirty-stones-pile-893e64e62f414b439672a8770dd2869d; CC BY (verify exact license version before publishing). Imported, scaled and rendered with alpha cutout where needed.
+
+- wooden_military_crate — Poly Haven; https://polyhaven.com/a/wooden_military_crate; CC0. Scaled for game placement.
+
+- wooden_barrels_01 — Poly Haven; https://polyhaven.com/a/wooden_barrels_01; CC0. Scaled for game placement.

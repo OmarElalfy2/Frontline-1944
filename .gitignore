@@ -66,3 +66,17 @@ CMakeCache.txt
 
 # Python cache
 __pycache__/
+
+# Temporary files and unused assets
+*.crdownload*
+*.part
+*.pyc
+/assets/lowpolysoldier.zip
+/assets/lowpolysoldier/
+/build/
+/.cache/
+
+# Local game assets
+/assets/**
+!/assets/README.md
+# Generated files

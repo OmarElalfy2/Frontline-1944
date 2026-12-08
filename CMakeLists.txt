@@ -11,6 +11,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(OpenGL REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
+find_package(assimp CONFIG REQUIRED)
 
 # GLAD 2
 add_library(glad STATIC
@@ -30,6 +31,10 @@ add_executable(frontline_1944
     src/camera.cpp
     src/house.cpp
     src/landmark.cpp
+    src/props.cpp
+    src/scenery.cpp
+    src/maple_model.cpp
+    src/world_models.cpp
 )
 
 # Project headers
@@ -45,3 +50,4 @@ target_link_libraries(frontline_1944 PRIVATE
     OpenGL::GL
     ${CMAKE_DL_LIBS}
 )
+target_link_libraries(frontline_1944 PRIVATE assimp::assimp)

@@ -145,12 +145,19 @@ float calculateShadow(vec3 N, vec3 L)
 void main()
 {
     // Material color
+    vec4 diffuseSample = vec4(1.0);
     vec3 baseColor = vec3(1.0);
 
     if (useTexture)
     {
-        baseColor =
-            texture(diffuseTexture, TexCoord).rgb;
+        diffuseSample =
+            texture(diffuseTexture, TexCoord);
+
+        // Alpha-cutout materials such as leaves
+        if (diffuseSample.a < 0.35)
+            discard;
+
+        baseColor = diffuseSample.rgb;
     }
 
     // Convert to linear color space
@@ -179,8 +186,21 @@ void main()
     vec3 H = normalize(L + V);
 
     // Ambient light
-    vec3 ambientColor =
-        vec3(0.78, 0.87, 1.0);
+    // Hemisphere lighting: cooler sky above,
+    // warmer reflected ground light below.
+    vec3 skyAmbient = vec3(0.86, 0.94, 1.0);
+    vec3 groundAmbient = vec3(0.66, 0.58, 0.46);
+
+    float hemisphere = clamp(
+        geometricNormal.y * 0.5 + 0.5,
+        0.0, 1.0
+    );
+
+    vec3 ambientColor = mix(
+        groundAmbient,
+        skyAmbient,
+        hemisphere
+    );
 
     vec3 ambient =
         ambientColor * ambientStrength;
