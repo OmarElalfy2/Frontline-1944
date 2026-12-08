@@ -26,6 +26,7 @@ add_executable(frontline_1944
     src/main.cpp
     src/shader.cpp
     src/texture.cpp
+    src/ground.cpp
 )
 
 # Project headers
