@@ -1,4 +1,6 @@
 #include "world_models.h"
+#include "collision.h"
+#include "water_config.h"
 #include "world_scale.h"
 #include "texture.h"
 #include <glad/gl.h>
@@ -92,6 +94,8 @@ Pixels solid(unsigned char r,unsigned char g,unsigned char b,unsigned char a=255
 class Model {
 public:
     std::vector<Mesh> meshes;
+
+    std::vector<glm::vec3> collisionTriangles;
     std::vector<Surface> surfaces;
     std::vector<MaterialMaps> maps;
     std::map<std::string,GLuint> textures;
@@ -145,6 +149,22 @@ public:
     }
             for(unsigned j=0;j<m->mNumFaces;++j)if(m->mFaces[j].mNumIndices==3)for(unsigned k=0;k<3;++k)indices.push_back(m->mFaces[j].mIndices[k]);
             if(indices.empty())continue;
+
+            // Retain opaque geometry for collision.
+            // Ignore transparent foliage materials.
+            if (!surfaces[m->mMaterialIndex].cutout)
+            {
+                for (unsigned int index : indices)
+                {
+                    const auto& p =
+                        m->mVertices[index];
+
+                    collisionTriangles.emplace_back(
+                        p.x,p.y,p.z
+                    );
+                }
+            }
+
             Mesh gpu;gpu.count=static_cast<GLsizei>(indices.size());gpu.material=m->mMaterialIndex;
             glGenVertexArrays(1,&gpu.vao);glGenBuffers(1,&gpu.vbo);glGenBuffers(1,&gpu.ebo);
             glBindVertexArray(gpu.vao);glBindBuffer(GL_ARRAY_BUFFER,gpu.vbo);glBufferData(GL_ARRAY_BUFFER,v.size()*sizeof(float),v.data(),GL_STATIC_DRAW);
@@ -210,6 +230,68 @@ struct Placement { std::string key; glm::vec3 pos; float yaw; glm::vec3 target; 
 struct WorldModels::Impl {
     std::map<std::string,std::unique_ptr<Model>> models;
     std::vector<Placement> placements;
+
+    GLuint waterVAO = 0;
+    GLuint waterVBO = 0;
+
+    void createWater()
+    {
+        constexpr float PI = 3.14159265359f;
+
+        std::vector<float> vertices;
+
+        vertices.insert(
+            vertices.end(),
+            {0.0f, 0.0f, 0.0f}
+        );
+
+        for (int i = 0; i <= WATER_SEGMENTS; ++i)
+        {
+            float angle =
+                2.0f * PI * i / WATER_SEGMENTS;
+
+            vertices.insert(
+                vertices.end(),
+                {
+                    std::cos(angle),
+                    0.0f,
+                    -std::sin(angle)
+                }
+            );
+        }
+
+        glGenVertexArrays(1, &waterVAO);
+        glGenBuffers(1, &waterVBO);
+
+        glBindVertexArray(waterVAO);
+
+        glBindBuffer(
+            GL_ARRAY_BUFFER, waterVBO
+        );
+
+        glBufferData(
+            GL_ARRAY_BUFFER,
+            vertices.size() * sizeof(float),
+            vertices.data(),
+            GL_STATIC_DRAW
+        );
+
+        glVertexAttribPointer(
+            0, 3, GL_FLOAT, GL_FALSE,
+            3 * sizeof(float), nullptr
+        );
+
+        glEnableVertexAttribArray(0);
+
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
+
+    ~Impl()
+    {
+        glDeleteVertexArrays(1, &waterVAO);
+        glDeleteBuffers(1, &waterVBO);
+    }
 };
 bool importedWorldHas(const std::string& key){return active.count(key)!=0;}
 bool WorldModels::has(const std::string& key)const{return importedWorldHas(key);}
@@ -346,9 +428,151 @@ WorldModels::WorldModels():impl(std::make_unique<Impl>()) {
     add("rubble", {16,0,-5}, 30,
         {2.4f,0.75f,1.8f});
 
+    if (has("fountain"))
+        impl->createWater();
+
     std::cout<<"Imported environment placements: "<<impl->placements.size()<<'\n';
 }
 WorldModels::~WorldModels()=default;
 void WorldModels::draw(unsigned int shaderID)const {if(!impl)return;for(const auto& p:impl->placements){const auto& m=*impl->models.at(p.key);m.render(shaderID,m.transform(p.pos,p.yaw,p.target),false);}}
 void WorldModels::drawDepth(unsigned int shaderID)const {if(!impl)return;for(const auto& p:impl->placements){const auto& m=*impl->models.at(p.key);m.render(shaderID,m.transform(p.pos,p.yaw,p.target),true);}}
+
+void WorldModels::drawWater(
+    unsigned int shaderID,
+    float time
+) const
+{
+    if (!impl || !impl->waterVAO)
+        return;
+
+    GLint modeLocation = glGetUniformLocation(
+        shaderID, "waterSurface"
+    );
+
+    glUniform1i(modeLocation, 1);
+
+    glUniform1f(
+        glGetUniformLocation(shaderID, "waterTime"),
+        time
+    );
+
+    glBindVertexArray(impl->waterVAO);
+
+    for (const auto& p : impl->placements)
+    {
+        if (p.key != "fountain")
+            continue;
+
+        const auto& m = *impl->models.at(p.key);
+
+        glm::vec3 extent = m.high - m.low;
+
+        glm::vec3 center(
+            (m.low.x + m.high.x) * 0.5f,
+            m.low.y + extent.y * WATER_HEIGHT,
+            (m.low.z + m.high.z) * 0.5f
+        );
+
+        glm::mat4 model =
+            m.transform(p.pos, p.yaw, p.target);
+
+        model = glm::translate(
+            model, center
+        );
+
+        model = glm::scale(
+            model,
+            glm::vec3(
+                extent.x * WATER_RADIUS,
+                1.0f,
+                extent.z * WATER_RADIUS
+            )
+        );
+
+        glUniformMatrix4fv(
+            glGetUniformLocation(shaderID, "model"),
+            1,
+            GL_FALSE,
+            glm::value_ptr(model)
+        );
+
+        glDrawArrays(
+            GL_TRIANGLE_FAN,
+            0,
+            WATER_SEGMENTS + 2
+        );
+    }
+
+    glBindVertexArray(0);
+
+    // Restore normal material rendering.
+    glUniform1i(modeLocation, 0);
+}
+
+
 void WorldModels::destroy(){impl.reset();active.clear();}
+
+
+// TASK_28_IMPORTED_COLLISION
+
+void WorldModels::addColliders(
+    CollisionWorld& collision) const
+{
+    if (!impl)
+        return;
+
+    for (const auto& placement : impl->placements)
+    {
+        const auto& model =
+            *impl->models.at(placement.key);
+
+        // Use the exact same transformation
+        // as the normal rendering pass.
+        glm::mat4 matrix = model.transform(
+            placement.pos,
+            placement.yaw,
+            placement.target
+        );
+
+        
+        bool detailed =
+            placement.key == "house_ww2" ||
+            placement.key == "house_old" ||
+            placement.key == "church" ||
+            placement.key == "rubble";
+
+        if (detailed &&
+            !model.collisionTriangles.empty())
+        {
+            const auto& triangles =
+                model.collisionTriangles;
+
+            for (size_t i=0;
+                 i+2<triangles.size(); i+=3)
+            {
+                glm::vec3 a = glm::vec3(
+                    matrix*glm::vec4(triangles[i],1)
+                );
+
+                glm::vec3 b = glm::vec3(
+                    matrix*glm::vec4(triangles[i+1],1)
+                );
+
+                glm::vec3 c = glm::vec3(
+                    matrix*glm::vec4(triangles[i+2],1)
+                );
+
+                collision.addMeshTriangle(a,b,c);
+            }
+        }
+        else
+        {
+            collision.addBox(
+                model.low,
+                model.high,
+                matrix
+            );
+        }
+
+    }
+}

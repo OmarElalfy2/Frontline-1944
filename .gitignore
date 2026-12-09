@@ -40,7 +40,7 @@ Makefile
 *.swp
 *.tmp
 *~
-
+tools/
 # OS files
 .DS_Store
 Thumbs.db

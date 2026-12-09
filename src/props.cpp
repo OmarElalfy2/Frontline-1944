@@ -610,10 +610,10 @@ Props::Props(
     barricade({3.0f, 0, -10.0f}, 3);
 
     // Street lamps
-    lamp({-7.0f, 0, -10.0f});
-    lamp({7.0f, 0, -10.0f});
-    lamp({-7.0f, 0, 14.0f});
-    lamp({7.0f, 0, 14.0f});
+    lamp({-5.0f, 0, -9.0f});
+    lamp({5.0f, 0, -9.0f});
+    lamp({-5.0f, 0, 21.0f});
+    lamp({5.0f, 0, 21.0f});
 
     // =========================================
     // MATERIAL BATCHING

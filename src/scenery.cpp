@@ -8,6 +8,7 @@
 #include <iostream>
 
 Scenery::Scenery(
+    unsigned int cobble,
     unsigned int grass,
     unsigned int bark,
     unsigned int leaf,
@@ -122,7 +123,7 @@ Scenery::Scenery(
         float distance = std::max(std::abs(x), std::abs(z));
 
         float blend = std::clamp(
-            (distance - 20.0f) / 22.0f,
+            (distance - 28.0f) / 22.0f,
             0.0f, 1.0f
         );
 
@@ -139,35 +140,61 @@ Scenery::Scenery(
     // SURROUNDING TERRAIN
     // =========================================
 
-    auto& terrainBatch = getBatch(grass, white, false);
+
+    // Extended village ground and countryside.
 
     for (int x = -124; x < 124; x += 4)
     {
         for (int z = -124; z < 124; z += 4)
         {
+            // Original ground already covers this.
             if (x >= -20 && x < 20 &&
                 z >= -20 && z < 20)
             {
                 continue;
             }
 
-            vec3 a(x, terrainHeight(x, z), z);
-            vec3 b(x, terrainHeight(x, z + 4), z + 4);
-            vec3 c(x + 4, terrainHeight(x + 4, z + 4), z + 4);
-            vec3 d(x + 4, terrainHeight(x + 4, z), z);
+            bool insideVillage =
+                x >= -28 && x < 28 &&
+                z >= -28 && z < 28;
+
+            auto& batch = getBatch(
+                insideVillage ? cobble : grass,
+                white,
+                false
+            );
+
+            auto point = [&](float px, float pz)
+            {
+                return vec3(
+                    px,
+                    insideVillage
+                        ? 0.0f
+                        : terrainHeight(px, pz),
+                    pz
+                );
+            };
+
+            vec3 a = point(x, z);
+            vec3 b = point(x, z + 4);
+            vec3 c = point(x + 4, z + 4);
+            vec3 d = point(x + 4, z);
 
             auto uv = [](vec3 p)
             {
-                return vec2(p.x / 2.0f, p.z / 2.0f);
+                return vec2(
+                    (p.x + 20.0f) / 2.0f,
+                    (p.z + 20.0f) / 2.0f
+                );
             };
 
-            vertex(terrainBatch, a, uv(a));
-            vertex(terrainBatch, b, uv(b));
-            vertex(terrainBatch, c, uv(c));
+            vertex(batch, a, uv(a));
+            vertex(batch, b, uv(b));
+            vertex(batch, c, uv(c));
 
-            vertex(terrainBatch, a, uv(a));
-            vertex(terrainBatch, c, uv(c));
-            vertex(terrainBatch, d, uv(d));
+            vertex(batch, a, uv(a));
+            vertex(batch, c, uv(c));
+            vertex(batch, d, uv(d));
         }
     }
 
@@ -177,12 +204,12 @@ Scenery::Scenery(
 
     for (float side : {-1.0f, 1.0f})
     {
-        float x = side * 19.2f;
+        float x = side * 27.2f;
 
-        box({x, 1.05f, 0}, {0.65f, 2.1f, 39.0f}, stone, stoneColor);
-        box({x, 2.18f, 0}, {0.85f, 0.18f, 39.0f}, plaster, white);
+        box({x, 1.05f, 0}, {0.65f, 2.1f, 55.0f}, stone, stoneColor);
+        box({x, 2.18f, 0}, {0.85f, 0.18f, 55.0f}, plaster, white);
 
-        for (int z = -18; z <= 18; z += 6)
+        for (int z = -24; z <= 24; z += 6)
         {
             box({x, 1.20f, z}, {0.95f, 2.4f, 0.95f}, stone, stoneColor);
             box({x, 2.45f, z}, {1.15f, 0.18f, 1.15f}, plaster, white);
@@ -191,12 +218,12 @@ Scenery::Scenery(
 
     for (float side : {-1.0f, 1.0f})
     {
-        float z = side * 19.2f;
+        float z = side * 27.2f;
 
-        box({0, 1.05f, z}, {39.0f, 2.1f, 0.65f}, stone, stoneColor);
-        box({0, 2.18f, z}, {39.0f, 0.18f, 0.85f}, plaster, white);
+        box({0, 1.05f, z}, {55.0f, 2.1f, 0.65f}, stone, stoneColor);
+        box({0, 2.18f, z}, {55.0f, 0.18f, 0.85f}, plaster, white);
 
-        for (int x = -15; x <= 15; x += 6)
+        for (int x = -24; x <= 24; x += 6)
         {
             box({x, 1.20f, z}, {0.95f, 2.4f, 0.95f}, stone, stoneColor);
             box({x, 2.45f, z}, {1.15f, 0.18f, 1.15f}, plaster, white);
@@ -324,16 +351,16 @@ Scenery::Scenery(
         for (int i = 0; i < 7; i++)
         {
             plant(
-                side * random(23.0f, 29.0f),
-                -24.0f + i * 8.0f +
+                side * random(32.0f, 39.0f),
+                -30.0f + i * 10.0f +
                     random(-1.5f, 1.5f),
                 false
             );
 
             plant(
-                -24.0f + i * 8.0f +
+                -30.0f + i * 10.0f +
                     random(-1.5f, 1.5f),
-                side * random(25.0f, 31.0f),
+                side * random(33.0f, 40.0f),
                 false
             );
         }

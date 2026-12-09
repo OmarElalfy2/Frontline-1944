@@ -9,6 +9,7 @@ class Scenery
 {
 public:
     Scenery(
+        unsigned int cobble,
         unsigned int grass,
         unsigned int bark,
         unsigned int leaf,

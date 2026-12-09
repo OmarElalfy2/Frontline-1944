@@ -16,6 +16,7 @@
 #include "props.h"
 #include "scenery.h"
 #include "world_models.h"
+#include "collision.h"
 #include "world_scale.h"
 
 #include <iostream>
@@ -631,6 +632,104 @@ int main()
 
         camera.position = glm::vec3((0.0f) * WORLD_SCALE, 1.7f, (23.0f) * WORLD_SCALE);
 
+        // TASK_28_COLLISION
+
+        CollisionWorld collision(
+            26.62500f * WORLD_SCALE
+        );
+
+        world.addColliders(collision);
+
+        // Fallback houses, if imported assets
+        // cannot be loaded.
+        if (!world.has("houses"))
+        {
+            for (const auto& placement : village)
+            {
+                collision.addBox(
+                    {-3.8f, 0.0f, -3.05f},
+                    {3.8f, 7.0f, 3.05f},
+                    scaleWorldModel(
+                        getHouseModel(placement)
+                    )
+                );
+            }
+        }
+
+        if (!world.has("church"))
+        {
+            collision.addBox(
+                {-3.7f, 0.0f, -3.5f},
+                {3.7f, 11.5f, 4.7f},
+                scaleWorldModel(churchModel)
+            );
+        }
+
+        if (!world.has("fountain"))
+        {
+            collision.addBox(
+                {-2.35f, 0.0f, -2.35f},
+                {2.35f, 2.3f, 2.35f},
+                scaleWorldModel(fountainModel)
+            );
+        }
+
+        // Procedural crates, barrels, sandbags
+        // and street lamps.
+        auto addLocalCollider =
+            [&](glm::vec3 position,
+                float halfX,
+                float halfZ)
+        {
+            glm::mat4 model =
+                glm::translate(
+                    propsModel,
+                    position
+                );
+
+            collision.addBox(
+                {-halfX, 0.0f, -halfZ},
+                {halfX, 2.0f, halfZ},
+                scaleWorldModel(model)
+            );
+        };
+
+        if (!world.has("crate")) addLocalCollider({-7.80000f, 0.00000f, 8.00000f}, 0.60500f, 0.60500f);
+        if (!world.has("crate")) addLocalCollider({-6.60000f, 0.00000f, 8.00000f}, 0.49500f, 0.49500f);
+        if (!world.has("crate")) addLocalCollider({-7.80000f, 1.15500f, 8.00000f}, 0.38500f, 0.38500f);
+        if (!world.has("crate")) addLocalCollider({7.50000f, 0.00000f, -6.50000f}, 0.66000f, 0.66000f);
+        if (!world.has("crate")) addLocalCollider({6.20000f, 0.00000f, -6.50000f}, 0.49500f, 0.49500f);
+        if (!world.has("crate")) addLocalCollider({7.50000f, 1.26000f, -6.50000f}, 0.44000f, 0.44000f);
+        if (!world.has("crate")) addLocalCollider({-4.80000f, 0.00000f, -13.00000f}, 0.60500f, 0.60500f);
+        if (!world.has("crate")) addLocalCollider({-6.00000f, 0.00000f, -13.00000f}, 0.44000f, 0.44000f);
+        if (!world.has("crate")) addLocalCollider({7.40000f, 0.00000f, 9.50000f}, 0.55000f, 0.55000f);
+        if (!world.has("crate")) addLocalCollider({6.30000f, 0.00000f, 9.50000f}, 0.44000f, 0.44000f);
+        if (!world.has("barrels")) addLocalCollider({-7.50000f, 0.00000f, -3.00000f}, 0.45000f, 0.45000f);
+        if (!world.has("barrels")) addLocalCollider({-6.60000f, 0.00000f, -3.30000f}, 0.45000f, 0.45000f);
+        if (!world.has("barrels")) addLocalCollider({7.50000f, 0.00000f, 2.50000f}, 0.45000f, 0.45000f);
+        if (!world.has("barrels")) addLocalCollider({6.60000f, 0.00000f, 2.90000f}, 0.45000f, 0.45000f);
+        if (!world.has("barrels")) addLocalCollider({4.80000f, 0.00000f, -12.00000f}, 0.45000f, 0.45000f);
+        if (!world.has("barrels")) addLocalCollider({5.70000f, 0.00000f, -12.30000f}, 0.45000f, 0.45000f);
+        if (!world.has("barrels")) addLocalCollider({-7.80000f, 0.00000f, 12.00000f}, 0.45000f, 0.45000f);
+        if (!world.has("barrels")) addLocalCollider({-6.90000f, 0.00000f, 12.30000f}, 0.45000f, 0.45000f);
+        addLocalCollider({-4.80000f, 0.00000f, -5.00000f}, 1.70000f, 0.38000f);
+        addLocalCollider({4.80000f, 0.00000f, 5.00000f}, 1.70000f, 0.38000f);
+        addLocalCollider({-3.00000f, 0.00000f, 11.00000f}, 1.30000f, 0.38000f);
+        addLocalCollider({3.00000f, 0.00000f, -10.00000f}, 1.30000f, 0.38000f);
+        addLocalCollider({-5.00000f, 0.00000f, -9.00000f}, 0.30000f, 0.30000f);
+        addLocalCollider({5.00000f, 0.00000f, -9.00000f}, 0.30000f, 0.30000f);
+        addLocalCollider({-5.00000f, 0.00000f, 21.00000f}, 0.30000f, 0.30000f);
+        addLocalCollider({5.00000f, 0.00000f, 21.00000f}, 0.30000f, 0.30000f);
+
+        camera.position =
+            collision.safeSpawn(camera.position);
+
+        std::cout
+            << "Collision objects: "
+            << collision.count()
+            << '\n';
+
+
         glfwSetInputMode(
             window,
             GLFW_CURSOR,
@@ -702,7 +801,16 @@ int main()
             // PLAYER INPUT
             // =================================
 
+            const glm::vec3 previousPosition =
+                camera.position;
+
             camera.update(window, deltaTime);
+
+            camera.position = collision.resolve(
+                previousPosition,
+                camera.position,
+                deltaTime
+            );
 
             bool currentN =
                 glfwGetKey(window, GLFW_KEY_N)
@@ -944,6 +1052,11 @@ int main()
 
             scenery.draw(shader.ID, materials);
             world.draw(shader.ID);
+
+            world.drawWater(
+                shader.ID,
+                static_cast<float>(glfwGetTime())
+            );
 
             glfwSwapBuffers(window);
         }

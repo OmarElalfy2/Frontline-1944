@@ -302,8 +302,137 @@ vec3 gradeAtmosphere(vec3 color)
     return clamp(color, 0.0, 1.0);
 }
 
+
+// TASK_27_WATER
+
+uniform bool waterSurface;
+uniform float waterTime;
+
+// Sample the existing HDR sky in a
+// reflected viewing direction.
+vec3 waterReflection(vec3 direction)
+{
+    vec2 uv = vec2(
+        atan(direction.z, direction.x) /
+            (2.0 * PI) + 0.5,
+
+        asin(clamp(direction.y, -1.0, 1.0)) /
+            PI + 0.5
+    );
+
+    vec3 hdr = textureLod(
+        fogSkyTexture, uv, 0.0
+    ).rgb;
+
+    return vec3(1.0) - exp(-hdr);
+}
+
+vec3 renderWater()
+{
+    vec2 p = WorldPosition.xz;
+
+    float t = waterTime;
+
+    // Intersecting waves.
+    float wave1 =
+        p.x * 7.0 + p.y * 3.0 + t * 1.8;
+
+    float wave2 =
+        p.x * -4.0 + p.y * 9.0 - t * 2.2;
+
+    float wave3 =
+        p.x * 12.0 - p.y * 5.0 + t * 2.8;
+
+    // Circular ripples from the fountain center.
+    float radius = length(p);
+
+    float ripple =
+        radius * 12.0 - t * 3.4;
+
+    vec2 radial = p / max(radius, 0.001);
+
+    vec2 slope =
+        0.045 * cos(wave1) * vec2(0.9, 0.4) +
+        0.035 * cos(wave2) * vec2(-0.4, 0.9) +
+        0.018 * cos(wave3) * vec2(0.9, -0.4) +
+        0.04 * cos(ripple) * radial;
+
+    // Animated surface normal.
+    vec3 N = normalize(
+        vec3(-slope.x, 1.0, -slope.y)
+    );
+
+    vec3 V = normalize(
+        cameraPosition - WorldPosition
+    );
+
+    vec3 R = reflect(-V, N);
+
+    R.y = max(R.y, 0.015);
+
+    vec3 reflectedSky =
+        waterReflection(normalize(R));
+
+    // Fresnel effect:
+    // stronger reflection at shallow angles.
+    float facing =
+        clamp(dot(N, V), 0.0, 1.0);
+
+    float fresnel =
+        0.02 + 0.98 *
+        pow(1.0 - facing, 5.0);
+
+    // Deep blue-green water.
+    vec3 deepColor =
+        vec3(0.025, 0.13, 0.12);
+
+    float waveBrightness =
+        0.94 + 0.06 * sin(ripple);
+
+    vec3 color = mix(
+        deepColor * waveBrightness,
+        reflectedSky,
+        fresnel
+    );
+
+    // Small sunlight reflections.
+    vec3 L = normalize(sunDirection);
+    vec3 H = normalize(L + V);
+
+    float highlight =
+        pow(max(dot(N, H), 0.0), 160.0);
+
+    float shadow = calculateShadow(
+        vec3(0.0, 1.0, 0.0), L
+    );
+
+    color +=
+        highlight * sunColor *
+        0.45 * (1.0 - shadow);
+
+    color = compressHighlights(
+        max(color, vec3(0.0))
+    );
+
+    color = applyAtmosphericFog(
+        color, WorldPosition
+    );
+
+    color = pow(
+        color, vec3(1.0 / 2.2)
+    );
+
+    return gradeAtmosphere(color);
+}
+
 void main()
 {
+    if (waterSurface)
+    {
+        FragColor = vec4(renderWater(), 1.0);
+        return;
+    }
+
     vec4 sampleColor = vec4(1.0);
 
     if (useTexture)
