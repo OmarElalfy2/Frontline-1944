@@ -170,6 +170,9 @@ public:
 
     static constexpr float FALL_START_SPEED = 1.5f;
 
+    // TASK_29_JUMP: height in world metres.
+    static constexpr float JUMP_HEIGHT = 0.90f;
+
     static constexpr float GROUND_SNAP = 0.10f;
 
     static constexpr float STEP_TOLERANCE = 0.14f;
@@ -209,201 +212,276 @@ public:
         return ground;
     }
 
-    glm::vec3 resolve(
-        const glm::vec3& previous,
-        const glm::vec3& desired,
-        float deltaTime)
+    // TASK_29_1_SAFE_MOVEMENT
+    // Full-height body check: no step allowance for airborne movement.
+    bool bodyBlocked(const glm::vec3& p) const
     {
-        float dt = std::clamp(
-            deltaTime, 0.0f, 0.05f
-        );
+        return blocked(p, p.y - MeshCollisionGrid::EYE_HEIGHT
+                          - MeshCollisionGrid::STEP_HEIGHT);
+    }
 
-        constexpr float eye =
-            MeshCollisionGrid::EYE_HEIGHT;
+    // Sample the footprint, including its rim. This helps the player
+    // step onto low debris before the body touches its vertical edge.
+    float footprintGround(glm::vec3 p, float maxHeight) const
+    {
+        float ground = supportHeight(p, maxHeight);
+        constexpr float rim = PLAYER_RADIUS * 0.98f;
+        constexpr float pi = 3.14159265358979323846f;
+        for (int i = 0; i < 16; ++i)
+        {
+            float a = 2.0f * pi * float(i) / 16.0f;
+            glm::vec3 offset(rim * std::cos(a), 0.0f, rim * std::sin(a));
+            ground = std::max(ground, meshGrid.groundHeight(p + offset, maxHeight));
+        }
+        return ground;
+    }
 
-        constexpr float stepHeight =
-            MeshCollisionGrid::STEP_HEIGHT;
-
+    glm::vec3 resolve(const glm::vec3& previous,
+                      const glm::vec3& desired,
+                      float deltaTime, bool jumpDown)
+    {
+        constexpr float eye = MeshCollisionGrid::EYE_HEIGHT;
+        constexpr float stepHeight = MeshCollisionGrid::STEP_HEIGHT;
+        constexpr float verticalStep = 0.025f;
+        const float dt = std::clamp(deltaTime, 0.0f, 0.05f);
+        const bool jumpPressed = jumpDown && !jumpWasDown;
+        jumpWasDown = jumpDown;
         glm::vec3 current = previous;
 
-        glm::vec3 movement =
-            desired - previous;
-
-        float distance = glm::length(
-            glm::vec2(
-                movement.x,
-                movement.z
-            )
-        );
-
-        int steps = std::max(
-            1,
-            static_cast<int>(
-                std::ceil(distance / MAX_STEP)
-            )
-        );
-
-        glm::vec3 step =
-            movement / static_cast<float>(steps);
-
-        // =================================
-        // HORIZONTAL MOVEMENT AND STEP-UP
-        // =================================
-
-        auto tryMove = [&](glm::vec3 candidate)
+        // Recover from an invalid position, e.g. an old spawn or a
+        // numerical overlap. Never record an overlapping position.
+        if (bodyBlocked(current))
         {
-            float feet = current.y - eye;
-
-            float support = supportHeight(
-                current,
-                feet + GROUND_EPSILON
-            );
-
-            // Permit step-up on uneven ground,
-            // even during small downward movements.
-
-            bool nearGround =
-                feet - support <= STEP_TOLERANCE &&
-                verticalVelocity <= 0.0f &&
-                verticalVelocity >= -2.5f;
-
-            float maximumGround =
-                nearGround
-                ? support + stepHeight
-                : feet + GROUND_EPSILON;
-
-            float nextGround = supportHeight(
-                candidate,
-                maximumGround
-            );
-
-            candidate.y = current.y;
-
-            bool steppedUp = false;
-
-            // Automatically climb low debris,
-            // broken doors and stairs.
-
-            if (nearGround &&
-                nextGround > feet)
+            bool recovered = false;
+            if (hasLastSafePosition && !bodyBlocked(lastSafePosition))
             {
-                candidate.y = nextGround + eye;
-
-                steppedUp = true;
+                current = lastSafePosition;
+                recovered = true;
             }
-
-            float collisionFeet =
-                nearGround
-                ? support
-                : feet - stepHeight;
-
-            if (!blocked(candidate, collisionFeet))
+            else
             {
-                current = candidate;
+                // Search nearby free positions without crossing the map.
+                for (int ring = 1; ring <= 40 && !recovered; ++ring)
+                {
+                    for (int i = 0; i < 24 && !recovered; ++i)
+                    {
+                        float angle = 6.28318530718f * float(i) / 24.0f;
+                        float r = float(ring) * 0.08f;
+                        glm::vec3 p = previous + glm::vec3(
+                            r * std::cos(angle), 0.0f, r * std::sin(angle));
+                        if (!bodyBlocked(p))
+                        {
+                            current = p;
+                            recovered = true;
+                        }
+                    }
+                }
+            }
+            if (!recovered) return previous;
+            verticalVelocity = 0.0f;
+            jumpActive = false;
+        }
 
-                if (steppedUp)
-                    verticalVelocity = 0.0f;
+        auto remember = [&]() {
+            lastSafePosition = current;
+            hasLastSafePosition = true;
+        };
+        remember();
+
+        auto groundBelow = [&](glm::vec3 p) {
+            return footprintGround(p, p.y - eye + GROUND_EPSILON);
+        };
+        float feet = current.y - eye;
+        float support = groundBelow(current);
+        bool onGround = std::abs(feet - support) <= GROUND_EPSILON &&
+                        verticalVelocity <= 0.0f;
+        if (onGround)
+        {
+            verticalVelocity = 0.0f;
+            jumpActive = false;
+        }
+        if (jumpPressed && onGround)
+        {
+            verticalVelocity = std::sqrt(2.0f * GRAVITY * JUMP_HEIGHT);
+            jumpActive = true;
+        }
+
+        // Horizontal sweep. Every accepted position is fully clear.
+        glm::vec3 movement = desired - previous;
+        movement.y = 0.0f;
+        int steps = std::max(1, static_cast<int>(
+            std::ceil(glm::length(glm::vec2(movement.x, movement.z)) / 0.04f)));
+        glm::vec3 step = movement / static_cast<float>(steps);
+
+        auto tryMove = [&](glm::vec3 p) {
+            float oldFeet = current.y - eye;
+            float oldGround = groundBelow(current);
+            bool canStep = !jumpActive && verticalVelocity <= 0.0f &&
+                verticalVelocity >= -2.5f &&
+                oldFeet - oldGround <= STEP_TOLERANCE;
+            if (canStep)
+            {
+                float nextGround = footprintGround(p, oldGround + stepHeight);
+                if (nextGround > oldFeet + GROUND_EPSILON)
+                {
+                    // Check upward clearance at the old position as well.
+                    // Then check the horizontal movement at the raised height.
+                    float targetY = nextGround + eye;
+                    float rise = targetY - current.y;
+                    int n = std::max(1, static_cast<int>(std::ceil(rise / verticalStep)));
+                    bool clear = true;
+                    for (int j = 1; j <= n; ++j)
+                    {
+                        glm::vec3 lifted = current;
+                        lifted.y += rise * float(j) / float(n);
+                        if (bodyBlocked(lifted)) { clear = false; break; }
+                    }
+                    if (clear)
+                    {
+                        glm::vec3 raised = p;
+                        raised.y = targetY;
+                        if (!bodyBlocked(raised))
+                        {
+                            current = raised;
+                            verticalVelocity = 0.0f;
+                            remember();
+                            return;
+                        }
+                    }
+                }
+            }
+            if (!bodyBlocked(p))
+            {
+                current = p;
+                remember();
             }
         };
-
         for (int i = 0; i < steps; ++i)
         {
             if (std::abs(step.x) > 0.000001f)
             {
-                glm::vec3 candidate = current;
-
-                candidate.x += step.x;
-
-                tryMove(candidate);
+                glm::vec3 p = current;
+                p.x += step.x;
+                tryMove(p);
             }
-
             if (std::abs(step.z) > 0.000001f)
             {
-                glm::vec3 candidate = current;
-
-                candidate.z += step.z;
-
-                tryMove(candidate);
+                glm::vec3 p = current;
+                p.z += step.z;
+                tryMove(p);
             }
         }
 
-        // =================================
-        // VERTICAL MOVEMENT
-        // =================================
-
-        float feet = current.y - eye;
-
-        float ground = supportHeight(
-            current,
-            feet + GROUND_EPSILON
-        );
-
-        float gap = feet - ground;
-
-        // Standing firmly on a surface.
-
-        if (gap <= GROUND_EPSILON &&
-            verticalVelocity <= 0.0f)
+        // Settle onto a nearby surface only while not moving upward.
+        feet = current.y - eye;
+        support = groundBelow(current);
+        float gap = feet - support;
+        if (verticalVelocity <= 0.0f &&
+            (gap <= GROUND_EPSILON ||
+             (!jumpActive && gap <= GROUND_SNAP && verticalVelocity >= -2.5f)))
         {
-            current.y = ground + eye;
-
-            verticalVelocity = 0.0f;
-
-            return current;
+            glm::vec3 landed = current;
+            landed.y = support + eye;
+            // Check the entire snap path, not only its endpoint.
+            float change = landed.y - current.y;
+            int n = std::max(1, static_cast<int>(std::ceil(std::abs(change) / verticalStep)));
+            bool clear = true;
+            for (int j = 1; j <= n; ++j)
+            {
+                glm::vec3 p = current;
+                p.y += change * float(j) / float(n);
+                if (bodyBlocked(p)) { clear = false; break; }
+            }
+            if (clear)
+            {
+                current = landed;
+                verticalVelocity = 0.0f;
+                jumpActive = false;
+                remember();
+                return current;
+            }
         }
 
-        // Snap down only very small steps.
-        // Prevent repeated falling over tiny
-        // gaps and uneven debris.
-
-        if (gap <= GROUND_SNAP &&
-            verticalVelocity <= 0.0f &&
-            verticalVelocity >= -2.5f)
+        // Sweep BOTH upwards and downwards. Split the time interval so
+        // the jump apex and landing are handled even during slow frames.
+        if (!jumpActive && verticalVelocity >= -0.001f)
+            verticalVelocity = -FALL_START_SPEED;
+        int timeSteps = std::max(1, static_cast<int>(std::ceil(dt / 0.008f)));
+        float h = dt / float(timeSteps);
+        bool floorKnown = false;
+        float floor = 0.0f;
+        for (int i = 0; i < timeSteps; ++i)
         {
-            current.y = ground + eye;
-
-            verticalVelocity = 0.0f;
-
-            return current;
+            float vNext = std::max(verticalVelocity - GRAVITY * h, -MAX_FALL_SPEED);
+            float dy = (verticalVelocity + vNext) * 0.5f * h;
+            float oldFeet = current.y - eye;
+            glm::vec3 candidate = current;
+            candidate.y += dy;
+            bool landing = false;
+            if (dy <= 0.0f)
+            {
+                if (!floorKnown)
+                {
+                    floor = groundBelow(current);
+                    floorKnown = true;
+                }
+                if (candidate.y - eye <= floor && floor <= oldFeet + GROUND_EPSILON)
+                {
+                    candidate.y = floor + eye;
+                    landing = true;
+                }
+            }
+            // Subdivide again to limit spatial collision sweeps to 2.5 cm.
+            float displacement = candidate.y - current.y;
+            int slices = std::max(1, static_cast<int>(std::ceil(std::abs(displacement) / verticalStep)));
+            bool hit = false;
+            glm::vec3 origin = current;
+            for (int j = 1; j <= slices; ++j)
+            {
+                glm::vec3 p = origin;
+                p.y += displacement * float(j) / float(slices);
+                if (bodyBlocked(p))
+                {
+                    hit = true;
+                    break;
+                }
+                current = p;
+                remember();
+            }
+            if (hit)
+            {
+                // Refine the safe contact height instead of leaving a
+                // visible gap. No colliding position is ever accepted.
+                float lo = 0.0f;
+                float hi = displacement / float(slices);
+                glm::vec3 base = current;
+                for (int k = 0; k < 8; ++k)
+                {
+                    float mid = (lo + hi) * 0.5f;
+                    glm::vec3 p = base;
+                    p.y += mid;
+                    if (bodyBlocked(p)) hi = mid;
+                    else lo = mid;
+                }
+                current.y = base.y + lo;
+                remember();
+                verticalVelocity = 0.0f;
+                if (dy <= 0.0f)
+                {
+                    jumpActive = false;
+                    break;
+                }
+                // Ceiling hit: remain airborne and start falling.
+                continue;
+            }
+            verticalVelocity = vNext;
+            if (landing)
+            {
+                verticalVelocity = 0.0f;
+                jumpActive = false;
+                break;
+            }
         }
-
-        // =================================
-        // RESPONSIVE FALLING
-        // =================================
-
-        // Start falling immediately when
-        // walking off an unsupported ledge.
-
-        if (verticalVelocity >= -0.001f)
-        {
-            verticalVelocity =
-                -FALL_START_SPEED;
-        }
-
-        float previousVelocity =
-            verticalVelocity;
-
-        verticalVelocity = std::max(
-            verticalVelocity - GRAVITY * dt,
-            -MAX_FALL_SPEED
-        );
-
-        float nextFeet =
-            feet +
-            (previousVelocity +
-             verticalVelocity) * 0.5f * dt;
-
-        // Stop when reaching the ground.
-
-        if (nextFeet <= ground)
-        {
-            nextFeet = ground;
-
-            verticalVelocity = 0.0f;
-        }
-
-        current.y = nextFeet + eye;
-
         return current;
     }
 
@@ -480,4 +558,8 @@ private:
     MeshCollisionGrid meshGrid;
 
     float verticalVelocity = 0.0f;
+    bool jumpWasDown = false;
+    bool jumpActive = false;
+    bool hasLastSafePosition = false;
+    glm::vec3 lastSafePosition{0.0f};
 };

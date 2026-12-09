@@ -806,11 +806,24 @@ int main()
 
             camera.update(window, deltaTime);
 
+            const bool sprinting =
+                glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+            if (sprinting)
+            {
+                constexpr float sprintMultiplier = 1.65f;
+                camera.position.x = previousPosition.x +
+                    (camera.position.x - previousPosition.x) * sprintMultiplier;
+                camera.position.z = previousPosition.z +
+                    (camera.position.z - previousPosition.z) * sprintMultiplier;
+            }
+            const bool jumpDown =
+                glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
+
             camera.position = collision.resolve(
                 previousPosition,
                 camera.position,
-                deltaTime
-            );
+                deltaTime, jumpDown);
 
             bool currentN =
                 glfwGetKey(window, GLFW_KEY_N)

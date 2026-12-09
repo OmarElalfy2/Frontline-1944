@@ -539,7 +539,8 @@ void WorldModels::addColliders(
             placement.key == "house_ww2" ||
             placement.key == "house_old" ||
             placement.key == "church" ||
-            placement.key == "rubble";
+            placement.key == "rubble" ||
+            placement.key == "barrels";
 
         if (detailed &&
             !model.collisionTriangles.empty())
