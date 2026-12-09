@@ -11,6 +11,7 @@
 #include "texture.h"
 #include "ground.h"
 #include "camera.h"
+#include "first_person_weapon.h"
 #include "house.h"
 #include "landmark.h"
 #include "props.h"
@@ -629,6 +630,7 @@ int main()
         // =====================================
 
         Camera camera;
+        FirstPersonWeapon firstPersonWeapon; // TASK_30_VIEWMODEL
 
         camera.position = glm::vec3((0.0f) * WORLD_SCALE, 1.7f, (23.0f) * WORLD_SCALE);
 
@@ -1128,6 +1130,8 @@ int main()
                 static_cast<float>(glfwGetTime())
             );
 
+            // Camera-space weapon pass, after the complete world scene.
+            firstPersonWeapon.draw(width, height, static_cast<float>(glfwGetTime()));
             glfwSwapBuffers(window);
         }
 
