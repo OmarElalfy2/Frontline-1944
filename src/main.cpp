@@ -739,6 +739,14 @@ int main()
         double lastFrame = glfwGetTime();
         double lastFPSUpdate = glfwGetTime();
 
+        // TASK_29_3_CROUCH
+        const float standingEyeHeight = MeshCollisionGrid::EYE_HEIGHT;
+        constexpr float crouchedEyeHeight = 1.05f;
+        constexpr float crouchTransitionSpeed = 3.5f;
+        constexpr float crouchSpeedMultiplier = 0.55f;
+        const float normalCameraSpeed = camera.speed;
+        float currentEyeHeight = standingEyeHeight;
+
         int frameCount = 0;
 
         bool normalMapping = true;
@@ -801,14 +809,59 @@ int main()
             // PLAYER INPUT
             // =================================
 
-            const glm::vec3 previousPosition =
+            glm::vec3 previousPosition =
                 camera.position;
+
+            const bool crouchRequested =
+                glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS ||
+                glfwGetKey(window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS;
+
+            float targetEyeHeight = crouchRequested
+                ? crouchedEyeHeight
+                : standingEyeHeight;
+
+            // Do not stand up if the full standing body would hit a ceiling
+            // or another collision surface.
+            if (targetEyeHeight > currentEyeHeight + 0.0001f &&
+                !collision.canOccupyAtEyeHeight(
+                    camera.position,
+                    currentEyeHeight,
+                    targetEyeHeight))
+            {
+                targetEyeHeight = currentEyeHeight;
+            }
+
+            const float maxEyeChange =
+                crouchTransitionSpeed * deltaTime;
+
+            const float nextEyeHeight =
+                currentEyeHeight +
+                std::clamp(
+                    targetEyeHeight - currentEyeHeight,
+                    -maxEyeChange,
+                    maxEyeChange
+                );
+
+            // Move both endpoints by the same amount so the player's feet
+            // remain fixed while the camera/body height changes.
+            const float eyeHeightDelta =
+                nextEyeHeight - currentEyeHeight;
+
+            previousPosition.y += eyeHeightDelta;
+            camera.position.y += eyeHeightDelta;
+            currentEyeHeight = nextEyeHeight;
+
+            camera.speed = currentEyeHeight < standingEyeHeight - 0.02f
+                ? normalCameraSpeed * crouchSpeedMultiplier
+                : normalCameraSpeed;
 
             camera.update(window, deltaTime);
 
             const bool sprinting =
-                glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
-                glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+                !crouchRequested &&
+                currentEyeHeight >= standingEyeHeight - 0.02f &&
+                (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                 glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
             if (sprinting)
             {
                 constexpr float sprintMultiplier = 1.65f;
@@ -818,12 +871,16 @@ int main()
                     (camera.position.z - previousPosition.z) * sprintMultiplier;
             }
             const bool jumpDown =
+                !crouchRequested &&
+                currentEyeHeight >= standingEyeHeight - 0.02f &&
                 glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
 
             camera.position = collision.resolve(
                 previousPosition,
                 camera.position,
-                deltaTime, jumpDown);
+                deltaTime,
+                jumpDown,
+                currentEyeHeight);
 
             bool currentN =
                 glfwGetKey(window, GLFW_KEY_N)

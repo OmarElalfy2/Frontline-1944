@@ -142,10 +142,11 @@ public:
     bool blocked(
         glm::vec3 position,
         float radius,
-        float previousFeet) const
+        float previousFeet,
+        float eyeHeight = EYE_HEIGHT) const
     {
         float feet =
-            position.y-EYE_HEIGHT;
+            position.y-eyeHeight;
 
         // Allow the player to approach
         // low objects and step onto them.

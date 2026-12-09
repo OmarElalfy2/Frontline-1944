@@ -108,12 +108,14 @@ public:
 
     bool blocked(
         const glm::vec3& position,
-        float previousFeet) const
+        float previousFeet,
+        float eyeHeight = MeshCollisionGrid::EYE_HEIGHT) const
     {
         if (meshGrid.blocked(
                 position,
                 PLAYER_RADIUS,
-                previousFeet))
+                previousFeet,
+                eyeHeight))
             return true;
 
         // Keep the player inside the village.
@@ -213,11 +215,35 @@ public:
     }
 
     // TASK_29_1_SAFE_MOVEMENT
-    // Full-height body check: no step allowance for airborne movement.
-    bool bodyBlocked(const glm::vec3& p) const
+    // Check the player's full body using the active standing/crouching height.
+    bool bodyBlocked(
+        const glm::vec3& p,
+        float eyeHeight = MeshCollisionGrid::EYE_HEIGHT) const
     {
-        return blocked(p, p.y - MeshCollisionGrid::EYE_HEIGHT
-                          - MeshCollisionGrid::STEP_HEIGHT);
+        return blocked(
+            p,
+            p.y - eyeHeight - MeshCollisionGrid::STEP_HEIGHT,
+            eyeHeight
+        );
+    }
+
+    // Test whether the player can extend from the current height to a target
+    // height while keeping the feet at exactly the same world position.
+    bool canOccupyAtEyeHeight(
+        const glm::vec3& currentPosition,
+        float currentEyeHeight,
+        float targetEyeHeight) const
+    {
+        targetEyeHeight = std::clamp(
+            targetEyeHeight,
+            0.80f,
+            MeshCollisionGrid::EYE_HEIGHT
+        );
+
+        glm::vec3 candidate = currentPosition;
+        candidate.y += targetEyeHeight - currentEyeHeight;
+
+        return !bodyBlocked(candidate, targetEyeHeight);
     }
 
     // Sample the footprint, including its rim. This helps the player
@@ -238,9 +264,10 @@ public:
 
     glm::vec3 resolve(const glm::vec3& previous,
                       const glm::vec3& desired,
-                      float deltaTime, bool jumpDown)
+                      float deltaTime, bool jumpDown,
+                      float eyeHeight = MeshCollisionGrid::EYE_HEIGHT)
     {
-        constexpr float eye = MeshCollisionGrid::EYE_HEIGHT;
+        const float eye = std::clamp(eyeHeight, 0.80f, MeshCollisionGrid::EYE_HEIGHT);
         constexpr float stepHeight = MeshCollisionGrid::STEP_HEIGHT;
         constexpr float verticalStep = 0.025f;
         const float dt = std::clamp(deltaTime, 0.0f, 0.05f);
@@ -250,10 +277,10 @@ public:
 
         // Recover from an invalid position, e.g. an old spawn or a
         // numerical overlap. Never record an overlapping position.
-        if (bodyBlocked(current))
+        if (bodyBlocked(current, eye))
         {
             bool recovered = false;
-            if (hasLastSafePosition && !bodyBlocked(lastSafePosition))
+            if (hasLastSafePosition && !bodyBlocked(lastSafePosition, eye))
             {
                 current = lastSafePosition;
                 recovered = true;
@@ -269,7 +296,7 @@ public:
                         float r = float(ring) * 0.08f;
                         glm::vec3 p = previous + glm::vec3(
                             r * std::cos(angle), 0.0f, r * std::sin(angle));
-                        if (!bodyBlocked(p))
+                        if (!bodyBlocked(p, eye))
                         {
                             current = p;
                             recovered = true;
@@ -334,13 +361,13 @@ public:
                     {
                         glm::vec3 lifted = current;
                         lifted.y += rise * float(j) / float(n);
-                        if (bodyBlocked(lifted)) { clear = false; break; }
+                        if (bodyBlocked(lifted, eye)) { clear = false; break; }
                     }
                     if (clear)
                     {
                         glm::vec3 raised = p;
                         raised.y = targetY;
-                        if (!bodyBlocked(raised))
+                        if (!bodyBlocked(raised, eye))
                         {
                             current = raised;
                             verticalVelocity = 0.0f;
@@ -350,7 +377,7 @@ public:
                     }
                 }
             }
-            if (!bodyBlocked(p))
+            if (!bodyBlocked(p, eye))
             {
                 current = p;
                 remember();
@@ -390,7 +417,7 @@ public:
             {
                 glm::vec3 p = current;
                 p.y += change * float(j) / float(n);
-                if (bodyBlocked(p)) { clear = false; break; }
+                if (bodyBlocked(p, eye)) { clear = false; break; }
             }
             if (clear)
             {
@@ -440,7 +467,7 @@ public:
             {
                 glm::vec3 p = origin;
                 p.y += displacement * float(j) / float(slices);
-                if (bodyBlocked(p))
+                if (bodyBlocked(p, eye))
                 {
                     hit = true;
                     break;
@@ -460,7 +487,7 @@ public:
                     float mid = (lo + hi) * 0.5f;
                     glm::vec3 p = base;
                     p.y += mid;
-                    if (bodyBlocked(p)) hi = mid;
+                    if (bodyBlocked(p, eye)) hi = mid;
                     else lo = mid;
                 }
                 current.y = base.y + lo;
