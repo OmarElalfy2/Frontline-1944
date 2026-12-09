@@ -35,7 +35,7 @@ public:
     void addBox(
         const glm::vec3& low,
         const glm::vec3& high,
-        const glm::mat4& model)
+        const glm::mat4& model, bool walkableTop = true)
     {
         glm::vec3 center =
             (low + high) * 0.5f;
@@ -80,6 +80,15 @@ public:
             half.z * scaleZ
         };
 
+        // TASK_31_FINITE_BOX: transformed vertical extent of the local bounds.
+        const float halfY = std::abs(model[0].y) * half.x +
+                            std::abs(model[1].y) * half.y +
+                            std::abs(model[2].y) * half.z;
+        box.minY = worldCenter.y - halfY;
+        box.maxY = worldCenter.y + halfY;
+        // A box top is a flat support surface only for upright geometry.
+        box.walkableTop = walkableTop &&
+            std::abs(model[0].y) < 0.0001f && std::abs(model[2].y) < 0.0001f;
         boxes.push_back(box);
     }
 
@@ -132,32 +141,15 @@ public:
             position.z
         );
 
+        // Use the current eye height so crouching and jumping share the same body.
+        const float feet = position.y - eyeHeight;
+        const float head = position.y + MeshCollisionGrid::HEAD_CLEARANCE;
         for (const Box& box : boxes)
         {
-            glm::vec2 difference =
-                point - box.center;
-
-            // Transform the player position
-            // into the obstacle's local axes.
-            glm::vec2 local(
-                glm::dot(difference, box.axisX),
-                glm::dot(difference, box.axisZ)
-            );
-
-            glm::vec2 nearest = glm::clamp(
-                local,
-                -box.halfSize,
-                box.halfSize
-            );
-
-            glm::vec2 separation =
-                local - nearest;
-
-            if (glm::dot(separation, separation) <
-                PLAYER_RADIUS * PLAYER_RADIUS)
-            {
+            if (feet + 0.001f >= box.maxY || head <= box.minY)
+                continue;
+            if (overlapsBoxXZ(box, point, PLAYER_RADIUS))
                 return true;
-            }
         }
 
         return false;
@@ -258,6 +250,12 @@ public:
             float a = 2.0f * pi * float(i) / 16.0f;
             glm::vec3 offset(rim * std::cos(a), 0.0f, rim * std::sin(a));
             ground = std::max(ground, meshGrid.groundHeight(p + offset, maxHeight));
+        }
+        for (const Box& box : boxes)
+        {
+            if (box.walkableTop && box.maxY <= maxHeight &&
+                overlapsBoxXZ(box, glm::vec2(p.x, p.z), PLAYER_RADIUS))
+                ground = std::max(ground, box.maxY);
         }
         return ground;
     }
@@ -521,12 +519,9 @@ public:
     glm::vec3 safeSpawn(glm::vec3 preferred) const
     {
         preferred.y =
-            meshGrid.groundHeight(
-                preferred,
-                MeshCollisionGrid::STEP_HEIGHT
-            ) + MeshCollisionGrid::EYE_HEIGHT;
+            footprintGround(preferred, MeshCollisionGrid::STEP_HEIGHT) + MeshCollisionGrid::EYE_HEIGHT;
 
-        if (!blocked(preferred))
+        if (!bodyBlocked(preferred))
             return preferred;
 
         for (int ring = 1; ring <= 24; ++ring)
@@ -547,12 +542,9 @@ public:
                         );
 
                     candidate.y =
-                        meshGrid.groundHeight(
-                            candidate,
-                            MeshCollisionGrid::STEP_HEIGHT
-                        ) + MeshCollisionGrid::EYE_HEIGHT;
+                        footprintGround(candidate, MeshCollisionGrid::STEP_HEIGHT) + MeshCollisionGrid::EYE_HEIGHT;
 
-                    if (!blocked(candidate))
+                    if (!bodyBlocked(candidate))
                         return candidate;
                 }
             }
@@ -576,7 +568,20 @@ private:
         glm::vec2 axisX;
         glm::vec2 axisZ;
         glm::vec2 halfSize;
+        float minY = 0.0f;
+        float maxY = 0.0f;
+        bool walkableTop = true;
     };
+
+    static bool overlapsBoxXZ(const Box& box, glm::vec2 point, float radius)
+    {
+        const glm::vec2 difference = point - box.center;
+        const glm::vec2 local(glm::dot(difference, box.axisX),
+                              glm::dot(difference, box.axisZ));
+        const glm::vec2 nearest = glm::clamp(local, -box.halfSize, box.halfSize);
+        const glm::vec2 separation = local - nearest;
+        return glm::dot(separation, separation) < radius * radius;
+    }
 
     float boundary;
 

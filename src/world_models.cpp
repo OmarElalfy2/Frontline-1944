@@ -108,8 +108,10 @@ public:
         std::string key=found?std::string(name.C_Str()):std::string("constant:")+std::to_string(fallback.rgba[0])+":"+std::to_string(fallback.rgba[1])+":"+std::to_string(fallback.rgba[2]);
         key+=":"+std::to_string(channel)+":"+std::to_string(opaque);
         auto it=textures.find(key); if(it!=textures.end()) return it->second;
-        Pixels p=std::move(fallback);
-        if(found) { try {p=decode(scene,base,name);} catch(const std::exception& e){if(channel<0 && (opaque || fallback.rgba[0]==255)) throw; std::cerr<<e.what()<<"; using fallback map\n";} }
+        // TASK_31_IMPORT_FALLBACK: evaluate the policy before moving the pixels.
+        const bool requiredTexture = channel < 0 && (opaque || fallback.rgba[0] == 255);
+        Pixels p = std::move(fallback);
+        if(found) { try {p=decode(scene,base,name);} catch(const std::exception& e){if(requiredTexture) throw; std::cerr<<e.what()<<"; using fallback map\n";} }
         if(opaque) for(size_t i=3;i<p.rgba.size();i+=4) p.rgba[i]=255;
         cap(p,limit); GLuint id=upload(p,channel);textures.emplace(key,id);return id;
     }
