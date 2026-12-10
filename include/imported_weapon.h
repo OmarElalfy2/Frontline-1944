@@ -1,6 +1,7 @@
 #pragma once
 // TASK_30_1_TEXTURED_VIEWMODEL
 #include <glad/gl.h>
+#include "weapon_pose.h"
 #ifndef GLFW_INCLUDE_NONE
 #define GLFW_INCLUDE_NONE
 #endif
@@ -40,7 +41,7 @@ public:
     ImportedWeapon& operator=(const ImportedWeapon&) = delete;
     ~ImportedWeapon() { if (glfwGetCurrentContext()) release(); }
 
-    bool draw(int width, int height, float time) {
+    bool draw(int width, int height, const glm::mat4& model) {
         if (width <= 0 || height <= 0) return false;
         State saved;
         if (!attempted) {
@@ -58,12 +59,6 @@ public:
         glClear(GL_DEPTH_BUFFER_BIT);
         const glm::mat4 projection = glm::perspective(glm::radians(65.0f),
             float(width)/float(height), 0.03f, 8.0f);
-        glm::mat4 model(1.0f);
-        model = glm::translate(model, glm::vec3(0.25f+0.003f*std::sin(time*1.8f),
-            -0.27f+0.003f*std::sin(time*2.2f), -0.57f));
-        model = glm::rotate(model, glm::radians(-4.0f), glm::vec3(1,0,0));
-        model = glm::rotate(model, glm::radians(5.0f), glm::vec3(0,1,0));
-        model = glm::rotate(model, glm::radians(ROLL_DEGREES), glm::vec3(0,0,1));
         glUseProgram(program);
         glUniformMatrix4fv(glGetUniformLocation(program,"projection"),1,GL_FALSE,glm::value_ptr(projection));
         glUniformMatrix4fv(glGetUniformLocation(program,"model"),1,GL_FALSE,glm::value_ptr(model));
@@ -227,10 +222,17 @@ void main(){
         }
         if(paths.size()!=1) throw std::runtime_error("Expected exactly one GLB/glTF in weapon asset directory");
         Assimp::Importer importer;
+        importer.SetPropertyBool(AI_CONFIG_PP_PTV_KEEP_HIERARCHY,true);
         const auto* scene=importer.ReadFile(paths[0].string(),aiProcess_Triangulate|aiProcess_JoinIdenticalVertices|aiProcess_GenSmoothNormals|aiProcess_PreTransformVertices|aiProcess_ValidateDataStructure);
         if(!scene||!scene->HasMeshes()) throw std::runtime_error(importer.GetErrorString());
         glm::vec3 lo(std::numeric_limits<float>::max()),hi(-std::numeric_limits<float>::max());
+        // Object_2 contains a loose clip and eight cartridges above the sights.
+        // Its tenth connected component sits inside the rifle and stays visible.
+        auto detached=[&](const aiMesh* mesh,unsigned index){
+            return mesh->mNumFaces==3328 && std::string(mesh->mName.C_Str())=="Object_2" && mesh->mVertices[index].y>8.f;
+        };
         for(unsigned i=0;i<scene->mNumMeshes;++i) for(unsigned j=0;j<scene->mMeshes[i]->mNumVertices;++j) {
+            if(detached(scene->mMeshes[i],j)) continue;
             auto p=vec(scene->mMeshes[i]->mVertices[j]);lo=glm::min(lo,p);hi=glm::max(hi,p);
         }
         glm::vec3 extent=hi-lo,center=(lo+hi)*0.5f;
@@ -276,7 +278,7 @@ void main(){
                 glm::vec2 uv(0);if(m->HasTextureCoords(0))uv={m->mTextureCoords[0][j].x,m->mTextureCoords[0][j].y};
                 vertices.push_back({p,glm::normalize(n),uv});
             }
-            for(unsigned j=0;j<m->mNumFaces;++j) { const auto& f=m->mFaces[j]; if(f.mNumIndices==3) indices.insert(indices.end(),f.mIndices,f.mIndices+3); }
+            for(unsigned j=0;j<m->mNumFaces;++j) { const auto& f=m->mFaces[j]; if(f.mNumIndices==3 && !detached(m,f.mIndices[0])) indices.insert(indices.end(),f.mIndices,f.mIndices+3); }
             if(indices.empty())continue;
             meshes.emplace_back();auto& mesh=meshes.back();mesh.count=GLsizei(indices.size());mesh.material=m->mMaterialIndex;
             glGenVertexArrays(1,&mesh.vao);glGenBuffers(1,&mesh.vbo);glGenBuffers(1,&mesh.ebo);

@@ -35,3 +35,15 @@ bark: https://polyhaven.com/a/bark_brown_01 (CC0)
 - wooden_military_crate — Poly Haven; https://polyhaven.com/a/wooden_military_crate; CC0. Scaled for game placement.
 
 - wooden_barrels_01 — Poly Haven; https://polyhaven.com/a/wooden_barrels_01; CC0. Scaled for game placement.
+
+## First-person rifle
+- Model: M1 Garand by CG_Soup.
+- Source: https://sketchfab.com/3d-models/m1-garand-4dac51f2da3642d1b66838eac3126cdd
+- The GLB identifies the license as [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Changes: imported, reoriented and rescaled for first-person rendering. The detached display clip and eight loose cartridges are filtered at draw-mesh import.
+
+## Soldier and first-person hands
+
+The existing LowpolySoldier FBX and texture are from **Rigged Lowpoly WW2 Soldier** by **nisu**, released under CC0. The game skins the body and helmet, poses the original skeleton, and uses its forearms and hands for the first-person rifle. The source has no animation clips. [Asset and license](https://opengameart.org/content/rigged-lowpoly-ww2-soldier)
+
+The third-person rifle silhouette, procedural rig motions, HUD lettering and synthesized sound effects were created for this project.

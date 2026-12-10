@@ -1,13 +1,22 @@
 [CmdletBinding()]
-param([switch]$NoRun)
+param(
+    [switch]$NoRun,
+    [string]$VcpkgRoot = $env:VCPKG_ROOT,
+    [string]$Vcvars64
+)
 
 $ErrorActionPreference = 'Stop'
 $project = $PSScriptRoot
-$setup = 'D:\Omar\College\Setups'
-$vcpkg = Join-Path $setup 'vcpkg'
+if (!$VcpkgRoot) { throw 'Set VCPKG_ROOT or pass -VcpkgRoot before starting the launcher.' }
+$vcpkg = (Resolve-Path -LiteralPath $VcpkgRoot).Path
+$setup = Split-Path -Parent $vcpkg
 $prefix = Join-Path $vcpkg 'installed\x64-windows'
 $toolchain = Join-Path $vcpkg 'scripts\buildsystems\vcpkg.cmake'
-$vcvars = Join-Path $setup 'MSVC\VC\Auxiliary\Build\vcvars64.bat'
+if (!$Vcvars64) {
+    $vsRoot = if ($env:VSINSTALLDIR) { $env:VSINSTALLDIR } else { Join-Path $setup 'MSVC' }
+    $Vcvars64 = Join-Path $vsRoot 'VC\Auxiliary\Build\vcvars64.bat'
+}
+$vcvars = $Vcvars64
 $build = Join-Path $project 'build\windows-release'
 $compat = Join-Path $build 'compat-include'
 
@@ -20,8 +29,7 @@ foreach ($required in @((Join-Path $project 'CMakeLists.txt'), $vcvars, $toolcha
 Push-Location -LiteralPath $project
 try {
     Write-Host '=== Loading MSVC x64 environment ===' -ForegroundColor Cyan
-    # vcvars path is deliberately on D: and contains no spaces.
-    $envLines = & cmd.exe /d /c "call $vcvars >nul && set"
+    $envLines = & cmd.exe /d /c ('call "{0}" >nul && set' -f $vcvars)
     if ($LASTEXITCODE -ne 0) { throw 'MSVC initialization failed.' }
     foreach ($line in $envLines) {
         if ($line -match '^([^=]+)=(.*)$') {

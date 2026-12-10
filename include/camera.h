@@ -22,6 +22,8 @@ public:
 
     void update(GLFWwindow* window, float deltaTime);
 
+    void resetLook(float horizontal,float vertical){yaw=horizontal;pitch=vertical;firstMouse=true;updateVectors();}
+    void releaseMouse(){firstMouse=true;}
     glm::mat4 getViewMatrix() const;
 
 private:

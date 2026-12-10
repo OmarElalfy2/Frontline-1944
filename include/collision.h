@@ -510,6 +510,12 @@ public:
         return current;
     }
 
+    // TASK_34_ENEMY: clear player motion after respawn; keep all world geometry.
+    void resetPlayerMotion() {
+        verticalVelocity=0.0f; jumpWasDown=false; jumpActive=false;
+        hasLastSafePosition=false;
+    }
+
     float getVerticalVelocity() const
     {
         return verticalVelocity;
@@ -559,6 +565,25 @@ public:
     {
         return boxes.size();
     }
+    // TASK_33_COMBAT: read-only hitscan query; movement logic is unchanged.
+    float combatRayDistance(glm::vec3 origin, glm::vec3 direction, float limit) const
+    {
+        float nearest = limit;
+        if (direction.y < -0.000001f && origin.y >= 0.0f)
+            nearest = std::min(nearest, -origin.y / direction.y);
+        for (const auto& box : boxes)
+        {
+            const glm::vec2 offset = glm::vec2(origin.x,origin.z) - box.center;
+            const glm::vec2 dir(direction.x,direction.z);
+            nearest = combat::rayBox(
+                {glm::dot(offset,box.axisX),origin.y,glm::dot(offset,box.axisZ)},
+                {glm::dot(dir,box.axisX),direction.y,glm::dot(dir,box.axisZ)},
+                {-box.halfSize.x,box.minY,-box.halfSize.y},
+                {box.halfSize.x,box.maxY,box.halfSize.y},nearest);
+        }
+        return meshGrid.combatRayDistance(origin,direction,nearest);
+    }
+
 
 private:
 

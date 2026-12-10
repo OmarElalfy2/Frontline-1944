@@ -79,4 +79,6 @@ __pycache__/
 # Local game assets
 /assets/**
 !/assets/README.md
+!/assets/animations/
+!/assets/animations/soldier-motion.glb
 # Generated files

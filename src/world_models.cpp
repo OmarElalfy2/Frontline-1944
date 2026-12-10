@@ -299,7 +299,7 @@ bool importedWorldHas(const std::string& key){return active.count(key)!=0;}
 bool WorldModels::has(const std::string& key)const{return importedWorldHas(key);}
 WorldModels::WorldModels():impl(std::make_unique<Impl>()) {
     active.clear();
-    for(const char* key:{"house_ww2","house_old","church","fountain","rubble","crate","barrels"}){
+    for(const char* key:{"house_ww2","house_old","church","fountain","rubble","crate","barrels","opel_truck","willys_jeep","sandbag_cover"}){
         fs::path dir=fs::path("assets/models/world")/key;
         std::ifstream in(dir/"model.path");std::string relative;std::getline(in,relative);
         if(relative.empty())continue;
@@ -430,6 +430,21 @@ WorldModels::WorldModels():impl(std::make_unique<Impl>()) {
     add("rubble", {16,0,-5}, 30,
         {2.4f,0.75f,1.8f});
 
+    // TASK_31_2_BATTLEFIELD_ASSETS: dimensions divided by WORLD_SCALE.
+    // Static props share the world renderer, shadow pass and finite box colliders.
+    add("opel_truck", {-4.7f,0,0}, 90, glm::vec3(5.9f,2.8f,2.2f)/WORLD_SCALE);
+    add("willys_jeep", {5.0f,0,-1.0f}, 90, glm::vec3(3.4f,1.8f,1.6f)/WORLD_SCALE);
+    // The imported cover is one naturally-sized sandbag section (~1.79 x 0.818 x 0.9 m).
+    // Build the longer barricades from adjoining sections instead of stretching one short mesh.
+    add("sandbag_cover", {-5.67f,0,-5.0f}, 0, glm::vec3(1.79f,0.818f,0.9f)/WORLD_SCALE);
+    add("sandbag_cover", {-3.93f,0,-5.0f}, 0, glm::vec3(1.79f,0.818f,0.9f)/WORLD_SCALE);
+    add("sandbag_cover", {3.93f,0,5.0f}, 0, glm::vec3(1.79f,0.818f,0.9f)/WORLD_SCALE);
+    add("sandbag_cover", {5.67f,0,5.0f}, 0, glm::vec3(1.79f,0.818f,0.9f)/WORLD_SCALE);
+    // The two shorter cover positions use proportionally reduced sections.
+    add("sandbag_cover", {-3.63f,0,11.0f}, 0, glm::vec3(1.3f,0.594f,0.653f)/WORLD_SCALE);
+    add("sandbag_cover", {-2.37f,0,11.0f}, 0, glm::vec3(1.3f,0.594f,0.653f)/WORLD_SCALE);
+    add("sandbag_cover", {2.37f,0,-10.0f}, 0, glm::vec3(1.3f,0.594f,0.653f)/WORLD_SCALE);
+    add("sandbag_cover", {3.63f,0,-10.0f}, 0, glm::vec3(1.3f,0.594f,0.653f)/WORLD_SCALE);
     if (has("fountain"))
         impl->createWater();
 
@@ -573,7 +588,8 @@ void WorldModels::addColliders(
             collision.addBox(
                 model.low,
                 model.high,
-                matrix
+                matrix,
+                placement.key != "opel_truck" && placement.key != "willys_jeep"
             );
         }
 

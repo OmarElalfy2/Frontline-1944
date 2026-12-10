@@ -604,11 +604,13 @@ Props::Props(
     if (!importedWorldHas("barrels")) barrel({-6.9f, 0, 12.3f});
 
     // Sandbag barricades
-    barricade({-4.8f, 0, -5.0f}, 4);
-    barricade({4.8f, 0, 5.0f}, 4);
-    barricade({-3.0f, 0, 11.0f}, 3);
-    barricade({3.0f, 0, -10.0f}, 3);
-
+    // TASK_31_2_BATTLEFIELD_ASSETS
+    if (!importedWorldHas("sandbag_cover")) {
+        barricade({-4.8f, 0, -5.0f}, 4);
+        barricade({4.8f, 0, 5.0f}, 4);
+        barricade({-3.0f, 0, 11.0f}, 3);
+        barricade({3.0f, 0, -10.0f}, 3);
+    }
     // Street lamps
     lamp({-5.0f, 0, -9.0f});
     lamp({5.0f, 0, -9.0f});

@@ -29,10 +29,10 @@ public:
         if (program) glDeleteProgram(program);
     }
 
-    void draw(int width, int height, float time)
+    void draw(int width, int height, const glm::mat4& model)
     {
         if (width <= 0 || height <= 0) return;
-        if (importedWeapon.draw(width, height, time)) return;
+        if (importedWeapon.draw(width, height, model)) return;
         if (!initialized) initialize();
         if (!program || !vao) return;
 
@@ -56,11 +56,6 @@ public:
 
         const float aspect = static_cast<float>(width) / static_cast<float>(height);
         const glm::mat4 projection = glm::perspective(glm::radians(65.0f), aspect, 0.03f, 8.0f);
-        glm::mat4 model(1.0f);
-        model = glm::translate(model, glm::vec3(0.25f + 0.003f * std::sin(time * 1.8f),
-                                               -0.27f + 0.003f * std::sin(time * 2.2f), -0.57f));
-        model = glm::rotate(model, glm::radians(-4.0f), glm::vec3(1,0,0));
-        model = glm::rotate(model, glm::radians(5.0f), glm::vec3(0,1,0));
         glUseProgram(program);
         glUniformMatrix4fv(glGetUniformLocation(program, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
         glUniformMatrix4fv(glGetUniformLocation(program, "model"), 1, GL_FALSE, glm::value_ptr(model));

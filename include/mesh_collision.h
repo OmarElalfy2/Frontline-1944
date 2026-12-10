@@ -1,4 +1,5 @@
 #pragma once
+#include "combat_core.h"
 
 // TASK_28_2_WALKABLE
 
@@ -232,6 +233,20 @@ public:
     {
         return cells.size();
     }
+    // TASK_33_COMBAT: raycast the existing world-space triangles.
+    float combatRayDistance(glm::vec3 origin, glm::vec3 direction, float limit) const
+    {
+        const auto o = combat::from(origin), d = combat::from(direction);
+        float nearest = limit;
+        for (const auto& t : triangles)
+        {
+            if (combat::rayBox(o,d,combat::from(t.low),combat::from(t.high),nearest) >= nearest)
+                continue;
+            nearest = combat::rayTriangle(o,d,combat::from(t.a),combat::from(t.b),combat::from(t.c),nearest);
+        }
+        return nearest;
+    }
+
 
 private:
 

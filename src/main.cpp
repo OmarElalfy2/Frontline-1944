@@ -12,6 +12,13 @@
 #include "ground.h"
 #include "camera.h"
 #include "first_person_weapon.h"
+#include "combat_display.h"
+#include "enemy_patrol.h"
+#include "game_audio.h"
+#include "field_hud.h"
+#include "lan_match.h"
+#include "game_menu.h"
+#include <charconv>
 #include "house.h"
 #include "landmark.h"
 #include "props.h"
@@ -148,8 +155,19 @@ glm::mat4 getHouseModel(
     );
 }
 
-int main()
+int main(int argc,char** argv)
 {
+    int enemyCount=3;
+    bool startHost=argc==2 && std::string(argv[1])=="--host";
+    bool startJoin=argc==3 && std::string(argv[1])=="--join";
+    std::string joinAddress=startJoin?argv[2]:"127.0.0.1";
+    if(argc==3 && std::string(argv[1])=="--enemies"){
+        const std::string value=argv[2];
+        auto result=std::from_chars(value.data(),value.data()+value.size(),enemyCount);
+        if(result.ec!=std::errc() || result.ptr!=value.data()+value.size() || enemyCount<1 || enemyCount>8){
+            std::cerr<<"Use --enemies followed by a count from 1 to 8.\n";return 1;
+        }
+    }
     // =========================================
     // GLFW AND OPENGL INITIALIZATION
     // =========================================
@@ -631,6 +649,27 @@ int main()
 
         Camera camera;
         FirstPersonWeapon firstPersonWeapon; // TASK_30_VIEWMODEL
+        // TASK_33_COMBAT: persistent local gameplay state.
+        combat::Weapon combatWeapon;
+        WeaponPose weaponPose;
+        // TASK_34_ENEMY: local opponent and player life state.
+        combat::PlayerLife playerLife;
+        glm::vec3 playerSpawn(0);
+        float spawnProtection=2.f, hitMarker=0;
+        int kills=0;
+        CombatDisplay combatDisplay;
+        FieldHud overlay;
+        GameAudio audio;
+        LanMatch lan;
+        SoldierPose remotePose;
+        int generation=-1,remoteShots=0,confirmedHits=0;
+        float remoteFlash=0,remoteSpeed=0;
+        bool multiplayer=startHost||startJoin;
+        float volume=.65f,stepTravel=0;
+        bool volumeKeyHeld=false,fireArmed=false;
+        GameMenu menu;
+        menu.attach(window);menu.address=joinAddress;menu.enemyCount=enemyCount;
+        menu.screen=(startHost||startJoin)?Screen::Play:Screen::Main;
 
         camera.position = glm::vec3((0.0f) * WORLD_SCALE, 1.7f, (23.0f) * WORLD_SCALE);
 
@@ -714,10 +753,10 @@ int main()
         if (!world.has("barrels")) addLocalCollider({5.70000f, 0.00000f, -12.30000f}, 0.45000f, 0.45000f);
         if (!world.has("barrels")) addLocalCollider({-7.80000f, 0.00000f, 12.00000f}, 0.45000f, 0.45000f);
         if (!world.has("barrels")) addLocalCollider({-6.90000f, 0.00000f, 12.30000f}, 0.45000f, 0.45000f);
-        addLocalCollider({-4.80000f, 0.00000f, -5.00000f}, 1.70000f, 0.38000f);
-        addLocalCollider({4.80000f, 0.00000f, 5.00000f}, 1.70000f, 0.38000f);
-        addLocalCollider({-3.00000f, 0.00000f, 11.00000f}, 1.30000f, 0.38000f);
-        addLocalCollider({3.00000f, 0.00000f, -10.00000f}, 1.30000f, 0.38000f);
+        if (!world.has("sandbag_cover")) addLocalCollider({-4.80000f, 0.00000f, -5.00000f}, 1.70000f, 0.38000f);
+        if (!world.has("sandbag_cover")) addLocalCollider({4.80000f, 0.00000f, 5.00000f}, 1.70000f, 0.38000f);
+        if (!world.has("sandbag_cover")) addLocalCollider({-3.00000f, 0.00000f, 11.00000f}, 1.30000f, 0.38000f);
+        if (!world.has("sandbag_cover")) addLocalCollider({3.00000f, 0.00000f, -10.00000f}, 1.30000f, 0.38000f);
         addLocalCollider({-5.00000f, 0.00000f, -9.00000f}, 0.30000f, 0.30000f);
         addLocalCollider({5.00000f, 0.00000f, -9.00000f}, 0.30000f, 0.30000f);
         addLocalCollider({-5.00000f, 0.00000f, 21.00000f}, 0.30000f, 0.30000f);
@@ -725,6 +764,12 @@ int main()
 
         camera.position =
             collision.safeSpawn(camera.position);
+        playerSpawn=camera.position;
+        if(startHost && !lan.host(collision,playerSpawn))throw std::runtime_error(lan.status);
+        if(startJoin && !lan.join(joinAddress))throw std::runtime_error(lan.status);
+        auto enemies=combat::spawnEnemies(collision,playerSpawn,enemyCount);
+        std::cout<<"Combat: "<<enemies.size()<<" enemies ready.\n";
+        std::cout << "LMB: Fire | R: Reload | Defeat the enemy; take cover and respawn.\n";
 
         std::cout
             << "Collision objects: "
@@ -735,7 +780,7 @@ int main()
         glfwSetInputMode(
             window,
             GLFW_CURSOR,
-            GLFW_CURSOR_DISABLED
+            menu.screen==Screen::Play?GLFW_CURSOR_DISABLED:GLFW_CURSOR_NORMAL
         );
 
         double lastFrame = glfwGetTime();
@@ -768,7 +813,7 @@ int main()
         std::cout << "Mouse: Look around\n";
         std::cout << "N: Toggle normal mapping\n";
         std::cout << "H: Toggle shadows\n";
-        std::cout << "ESC: Exit\n";
+        std::cout << "ESC: Menu\n";
 
         // =====================================
         // MAIN GAME LOOP
@@ -777,14 +822,6 @@ int main()
         while (!glfwWindowShouldClose(window))
         {
             glfwPollEvents();
-
-            if (glfwGetKey(window, GLFW_KEY_ESCAPE)
-                == GLFW_PRESS)
-            {
-                glfwSetWindowShouldClose(
-                    window, true
-                );
-            }
 
             double currentFrame = glfwGetTime();
 
@@ -803,7 +840,8 @@ int main()
 
             if (width == 0 || height == 0)
             {
-                glfwWaitEvents();
+                if(multiplayer)lan.tick(collision,deltaTime);
+                glfwWaitEventsTimeout(.05);
                 continue;
             }
 
@@ -811,12 +849,83 @@ int main()
             // PLAYER INPUT
             // =================================
 
+            overlay.begin(width,height);
+            Screen previousScreen=menu.screen;
+            auto command=menu.input(window,overlay);
+            if(command==MenuCommand::Quit){glfwSetWindowShouldClose(window,true);continue;}
+            if(command==MenuCommand::Leave){
+                lan.close();multiplayer=false;menu.notice.clear();
+            }
+            if(command==MenuCommand::Solo || command==MenuCommand::Host || command==MenuCommand::Join){
+                lan.close();multiplayer=command!=MenuCommand::Solo;
+                bool ready=command==MenuCommand::Solo ||
+                    (command==MenuCommand::Host && lan.host(collision,playerSpawn)) ||
+                    (command==MenuCommand::Join && lan.join(menu.address));
+                if(ready){
+                    enemies=multiplayer?std::vector<combat::Enemy>{}:combat::spawnEnemies(collision,playerSpawn,menu.enemyCount);
+                    camera.position=playerSpawn;camera.resetLook(-90,-8);currentEyeHeight=standingEyeHeight;
+                    collision.resetPlayerMotion();playerLife={};combatWeapon={};weaponPose={};remotePose={};
+                    kills=remoteShots=confirmedHits=0;generation=-1;remoteFlash=remoteSpeed=hitMarker=stepTravel=0;
+                    spawnProtection=2;menu.screen=Screen::Play;menu.notice.clear();
+                }else{multiplayer=false;menu.notice=lan.status;}
+            }
+            if(volume!=menu.volume){volume=menu.volume;audio.setVolume(volume);}
+            bool wasConnected=lan.connected();
+            glm::vec3 previousRemote=lan.remoteEye;
+            int healthBefore=playerLife.health;
+            lan.tick(collision,deltaTime);
+            if(multiplayer && lan.role()==LanMatch::Role::Offline){
+                multiplayer=false;menu.screen=Screen::Main;menu.notice=lan.status;
+            }
+            if(previousScreen!=menu.screen){
+                glfwSetInputMode(window,GLFW_CURSOR,menu.screen==Screen::Play?GLFW_CURSOR_DISABLED:GLFW_CURSOR_NORMAL);
+                camera.releaseMouse();fireArmed=false;
+            }
+            const bool playing=menu.screen==Screen::Play;
+            const bool inputActive=playing && glfwGetWindowAttrib(window,GLFW_FOCUSED)==GLFW_TRUE;
+            if(!inputActive){camera.releaseMouse();fireArmed=false;}
+            else if(glfwGetMouseButton(window,GLFW_MOUSE_BUTTON_LEFT)==GLFW_RELEASE)fireArmed=true;
+            const float gameDt=playing||multiplayer?deltaTime:0.f;
+            const bool netSpawn=lan.connected() && (!wasConnected || lan.local().generation!=generation);
+            if(multiplayer && lan.connected()){
+                float oldFlash=playerLife.damageFlash;
+                playerLife=lan.local().life;
+                playerLife.damageFlash=playerLife.health<healthBefore?.25f:std::max(0.f,oldFlash-deltaTime);
+                if(!netSpawn && lan.role()==LanMatch::Role::Client && glm::distance(lan.local().eye,camera.position)>1.8f){
+                    camera.position=lan.local().eye;currentEyeHeight=lan.local().eyeHeight;
+                    collision.resetPlayerMotion();
+                }
+                if(netSpawn){
+                    camera.position=lan.local().eye;currentEyeHeight=lan.local().eyeHeight;
+                    camera.resetLook(lan.local().yaw,lan.local().pitch);
+                    collision.resetPlayerMotion();combatWeapon={};
+                    generation=lan.local().generation;
+                }
+                if(!netSpawn)lan.syncWeapon(combatWeapon);
+                kills=lan.local().kills;
+                if(lan.local().hits>confirmedHits)hitMarker=.18f;
+                confirmedHits=lan.local().hits;
+                if(lan.remote().shots>remoteShots){audio.play(Cue::EnemyRifle,.6f);remoteFlash=.18f;}
+                remoteShots=lan.remote().shots;remoteFlash=std::max(0.f,remoteFlash-deltaTime);
+                auto displacement=lan.remoteEye-previousRemote;
+                float travel=wasConnected?glm::length(glm::vec2(displacement.x,displacement.z)):0.f;
+                // Average across ENet snapshots so a jogging player keeps one gait.
+                float speed=deltaTime>0 && travel<1.f?travel/deltaTime:0.f;
+                remoteSpeed=glm::mix(remoteSpeed,speed,1.f-std::exp(-8.f*deltaTime));
+                remotePose.stride+=std::min(travel,.4f)*6;
+                auto action=SoldierAction::Idle;
+                if(!lan.remote().life.alive())action=SoldierAction::Dead;
+                else if(remoteFlash>0)action=SoldierAction::Shoot;
+                else if(remoteSpeed>.35f)action=remoteSpeed>4.3f?SoldierAction::Run:SoldierAction::Walk;
+                else if(lan.remote().aiming)action=SoldierAction::Aim;
+                remotePose.advance(action,deltaTime);remotePose.aimPitch=lan.remote().pitch;
+            }
             glm::vec3 previousPosition =
                 camera.position;
 
-            const bool crouchRequested =
-                glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS ||
-                glfwGetKey(window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS;
+            const bool crouchRequested = inputActive && playerLife.alive() &&
+                (glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS ||
+                 glfwGetKey(window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS);
 
             float targetEyeHeight = crouchRequested
                 ? crouchedEyeHeight
@@ -834,7 +943,7 @@ int main()
             }
 
             const float maxEyeChange =
-                crouchTransitionSpeed * deltaTime;
+                crouchTransitionSpeed * gameDt;
 
             const float nextEyeHeight =
                 currentEyeHeight +
@@ -857,9 +966,10 @@ int main()
                 ? normalCameraSpeed * crouchSpeedMultiplier
                 : normalCameraSpeed;
 
-            camera.update(window, deltaTime);
+            if(inputActive && playerLife.alive())camera.update(window,deltaTime);
 
             const bool sprinting =
+                inputActive && playerLife.alive() &&
                 !crouchRequested &&
                 currentEyeHeight >= standingEyeHeight - 0.02f &&
                 (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
@@ -873,22 +983,81 @@ int main()
                     (camera.position.z - previousPosition.z) * sprintMultiplier;
             }
             const bool jumpDown =
+                inputActive && playerLife.alive() &&
                 !crouchRequested &&
                 currentEyeHeight >= standingEyeHeight - 0.02f &&
                 glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS;
 
-            camera.position = collision.resolve(
+            if(gameDt>0)camera.position = collision.resolve(
                 previousPosition,
                 camera.position,
                 deltaTime,
                 jumpDown,
                 currentEyeHeight);
+            // TASK_33_COMBAT: update once per frame, after the camera moves.
+            const bool playerRespawned=playing && !multiplayer && playerLife.update(deltaTime);
+            if(playerRespawned){
+                camera.position=combat::playerRespawn(collision,playerSpawn,enemies);
+                currentEyeHeight=standingEyeHeight;
+                collision.resetPlayerMotion();
+                combatWeapon=combat::Weapon{};
+                spawnProtection=2.f;
+            }
+            spawnProtection=std::max(0.f,spawnProtection-gameDt);
+            hitMarker=std::max(0.f,hitMarker-gameDt);
+            if(playing && !multiplayer)for(auto& enemy:enemies){
+                if(combat::updateEnemy(enemy,enemies,collision,camera.position,playerLife,deltaTime,spawnProtection))
+                    audio.play(Cue::EnemyRifle,.55f);
+            }
+            if(playerLife.health<healthBefore)audio.play(playerLife.alive()?Cue::Damage:Cue::Death);
+            const bool combatFocused = inputActive && (!multiplayer||lan.connected());
+            bool wantsAim=inputActive && glfwGetMouseButton(window,GLFW_MOUSE_BUTTON_RIGHT)==GLFW_PRESS;
+            lan.move(camera.position,camera.yaw,camera.pitch,currentEyeHeight,wantsAim && !sprinting && combatWeapon.reloadLeft==0);
+            const auto combatEvent = combatWeapon.update(gameDt,
+                fireArmed && glfwGetMouseButton(window,GLFW_MOUSE_BUTTON_LEFT)==GLFW_PRESS,
+                combatFocused && playerLife.alive() && glfwGetKey(window,GLFW_KEY_R)==GLFW_PRESS,
+                combatFocused && !sprinting && playerLife.alive());
+            if(multiplayer && (combatEvent==combat::Weapon::Event::Shot||combatEvent==combat::Weapon::Event::ReloadStart))
+                lan.trigger(collision,combatEvent==combat::Weapon::Event::ReloadStart);
+            if(combatEvent==combat::Weapon::Event::Shot)audio.play(Cue::Rifle);
+            if(combatEvent==combat::Weapon::Event::ReloadStart)audio.play(Cue::Reload);
+            if(combatEvent==combat::Weapon::Event::Empty)audio.play(Cue::Empty);
+            if (combatEvent == combat::Weapon::Event::Shot)
+            {
+                if(!multiplayer && combat::shootNearest(enemies,collision,camera.position,camera.front)){
+                    hitMarker=.18f;
+                    kills=0;
+                    for(const auto& enemy:enemies) kills+=enemy.target.destroyed;
+                }
+                std::cout << "Shot | Ammo: " << combatWeapon.ammo << '/' << combatWeapon.reserve << '\n';
+            }
+            else if (combatEvent == combat::Weapon::Event::Empty) std::cout << "Empty - press R to reload.\n";
+            else if (combatEvent == combat::Weapon::Event::ReloadStart) std::cout << "Reloading...\n";
+            else if (combatEvent == combat::Weapon::Event::ReloadComplete)
+                std::cout << "Reloaded | Ammo: " << combatWeapon.ammo << '/' << combatWeapon.reserve << '\n';
 
+            const bool aiming=combatFocused && playerLife.alive() && !sprinting && combatWeapon.reloadLeft<=0 &&
+                glfwGetMouseButton(window,GLFW_MOUSE_BUTTON_RIGHT)==GLFW_PRESS;
+            const float playerTravel=playerRespawned ? 0.f : glm::length(glm::vec2(camera.position.x-previousPosition.x,camera.position.z-previousPosition.z));
+            if(playerLife.alive() && std::abs(collision.getVerticalVelocity())<.01f){
+                stepTravel+=playerTravel;
+                if(stepTravel>(sprinting?1.45f:1.22f)){
+                    audio.play(sprinting?Cue::Run:Cue::Walk,crouchRequested?.32f:.65f);
+                    stepTravel=0;
+                }
+            }
+            bool louder=glfwGetKey(window,GLFW_KEY_EQUAL)==GLFW_PRESS;
+            bool quieter=glfwGetKey(window,GLFW_KEY_MINUS)==GLFW_PRESS;
+            if(inputActive && (louder||quieter) && !volumeKeyHeld){
+                volume=std::clamp(volume+(louder?.1f:-.1f),0.f,1.f);menu.volume=volume;audio.setVolume(volume);
+            }
+            volumeKeyHeld=louder||quieter;
+            weaponPose.update(gameDt,playerTravel,sprinting,aiming);
             bool currentN =
                 glfwGetKey(window, GLFW_KEY_N)
                 == GLFW_PRESS;
 
-            if (currentN && !previousN)
+            if (inputActive && currentN && !previousN)
                 normalMapping = !normalMapping;
 
             previousN = currentN;
@@ -897,7 +1066,7 @@ int main()
                 glfwGetKey(window, GLFW_KEY_H)
                 == GLFW_PRESS;
 
-            if (currentH && !previousH)
+            if (inputActive && currentH && !previousH)
                 shadowsEnabled = !shadowsEnabled;
 
             previousH = currentH;
@@ -917,17 +1086,19 @@ int main()
                     frameCount / elapsed
                 );
 
-                std::string title =
-                    "Frontline 1944 | FPS: "
-                    + std::to_string(fps);
-
-                title += normalMapping
-                    ? " | Normal: ON"
-                    : " | Normal: OFF";
-
-                title += shadowsEnabled
-                    ? " | Shadows: ON"
-                    : " | Shadows: OFF";
+                std::string title="Frontline 1944";
+                if(multiplayer)title+=" | "+lan.status;
+                else if(menu.screen==Screen::Main)title+=" | Main menu";
+                else if(menu.screen==Screen::Play)title+=" | Single player";
+                if(menu.screen==Screen::Pause)title+=" | Paused";
+                if(menu.screen==Screen::Settings)title+=" | Settings";
+                if(menu.screen==Screen::Join)title+=" | Join LAN";
+                if(menu.screen==Screen::Scores)title+=" | Scoreboard";
+                if(menu.debug){
+                    title+=" | FPS "+std::to_string(fps);
+                    title+=normalMapping?" | Normals on":" | Normals off";
+                    title+=shadowsEnabled?" | Shadows on":" | Shadows off";
+                }
 
                 glfwSetWindowTitle(
                     window, title.c_str()
@@ -957,7 +1128,7 @@ int main()
 
             glm::mat4 projection =
                 glm::perspective(
-                    glm::radians(70.0f),
+                    glm::radians(70.0f-18.f*weaponPose.aim),
                     static_cast<float>(width) / height,
                     0.1f, (150.0f * WORLD_SCALE)
                 );
@@ -1131,7 +1302,27 @@ int main()
             );
 
             // Camera-space weapon pass, after the complete world scene.
-            firstPersonWeapon.draw(width, height, static_cast<float>(glfwGetTime()));
+            if(!multiplayer && menu.screen!=Screen::Main && menu.screen!=Screen::Join)for(const auto& enemy:enemies)
+                combatDisplay.drawEnemy(projection*view,enemy.center,enemy.target,enemy.yaw,enemy.pose);
+            if(lan.connected()){
+                const auto& other=lan.remote();
+                float height=other.eyeHeight+.1f;
+                glm::vec3 center=lan.remoteEye+glm::vec3(0,height*.5f-other.eyeHeight,0);
+                combat::Target body;body.health=other.life.health;
+                combatDisplay.drawEnemy(projection*view,center,body,glm::radians(90.f-lan.remoteYaw),remotePose,height);
+            }
+            if(playing && playerLife.alive()){
+                auto model=weaponPose.transform(combatWeapon.kick,combatWeapon.reloadPose());
+                firstPersonWeapon.draw(width,height,model);
+                combatDisplay.drawHands(width,height,model);
+                combatDisplay.drawMuzzleFlash(width,height,model,combatWeapon.kick);
+            }
+            if(playing)overlay.combat(combatWeapon,playerLife,weaponPose,kills,hitMarker);
+            if(!playing)menu.draw(overlay);
+            if(menu.screen==Screen::Scores || (playing && glfwGetKey(window,GLFW_KEY_TAB)==GLFW_PRESS))
+                menu.scores(overlay,lan,kills,playerLife.deaths,multiplayer);
+            if(multiplayer && !lan.connected() && playing)overlay.centered(38,lan.status,2,glm::vec4(1,.86f,.55f,1));
+            overlay.flush();
             glfwSwapBuffers(window);
         }
 
