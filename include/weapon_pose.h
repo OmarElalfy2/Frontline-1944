@@ -4,6 +4,12 @@
 #include <algorithm>
 #include <cmath>
 
+// Field of view of the separate first-person (viewmodel) camera. It is
+// narrower than the world camera (70 deg) so the rifle and hands appear at a
+// natural size without stretching at the screen edges. Rifle, hands and
+// muzzle flash all use this same projection, so they stay attached.
+inline constexpr float VIEWMODEL_FOV = 54.0f;
+
 struct WeaponPose {
     float aim=0, sprint=0, movement=0, stride=0;
     void update(float dt,float travel,bool running,bool aiming){

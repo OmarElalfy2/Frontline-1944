@@ -3,6 +3,7 @@
 #include "combat_core.h"
 #include "enemy_core.h"
 #include "soldier_model.h"
+#include "weapon_pose.h"
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
@@ -11,6 +12,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <cmath>
+#include <vector>
 
 class CombatDisplay {
     SoldierModel soldier; // TASK_34_ENEMY
@@ -59,6 +61,8 @@ class CombatDisplay {
     }
     void bind(){glUseProgram(program);glBindVertexArray(vao);glDisable(GL_CULL_FACE);glDisable(GL_BLEND);}
 public:
+    // When set, rifle sockets are collected here instead of drawing box rifles.
+    std::vector<glm::mat4>* rifleSockets=nullptr;
     CombatDisplay()=default; CombatDisplay(const CombatDisplay&)=delete;
     ~CombatDisplay(){if(glfwGetCurrentContext()){if(flashProgram)glDeleteProgram(flashProgram);if(flashVAO)glDeleteVertexArrays(1,&flashVAO);if(program)glDeleteProgram(program);if(vao)glDeleteVertexArrays(1,&vao);if(vbo)glDeleteBuffers(1,&vbo);}}
     void drawEnemy(const glm::mat4& vp,glm::vec3 center,const combat::Target& target,float yaw,const SoldierPose& pose,float height=1.8f){
@@ -86,6 +90,9 @@ public:
             }
             socket=glm::translate(world,{-.17f,.25f,.18f});
         }
+        // HD remaster: when the textured rifle model is available, main.cpp
+        // draws it at this socket with the world shader instead of two boxes.
+        if(rifleSockets){rifleSockets->push_back(socket);return;}
         bind();
         const auto rifle=vp*socket;
         box(rifle,{0,.025f,.12f},{.065f,.09f,.68f},{.36f,.20f,.10f});
@@ -93,7 +100,7 @@ public:
     }
     void drawHands(int width,int height,const glm::mat4& model){
         State saved;init();bind();glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LESS);
-        glm::mat4 projection=glm::perspective(glm::radians(65.f),float(width)/height,.03f,8.f);
+        glm::mat4 projection=glm::perspective(glm::radians(VIEWMODEL_FOV),float(width)/height,.03f,8.f);
         glm::mat4 socket(1);
         soldier.draw(projection,model,{SoldierAction::Aim},false,socket,true);
     }
@@ -121,16 +128,16 @@ public:
         if(kick<.76f || width<1 || height<1) return;
         State saved;initFlash();
         glDisable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE);
-        auto projection=glm::perspective(glm::radians(65.f),float(width)/height,.03f,8.f);
+        auto projection=glm::perspective(glm::radians(VIEWMODEL_FOV),float(width)/height,.03f,8.f);
         glm::vec4 clip=projection*model*glm::vec4(0,.081f,-.93f,1);
         if(clip.w<=0)return;
         glm::vec2 center(clip.x/clip.w,clip.y/clip.w);
-        float size=.16f*glm::smoothstep(.76f,1.f,kick)+.05f;
+        float size=.10f*glm::smoothstep(.76f,1.f,kick)+.03f;
         glUseProgram(flashProgram);
         glUniform2f(glGetUniformLocation(flashProgram,"center"),center.x,center.y);
         glUniform2f(glGetUniformLocation(flashProgram,"halfSize"),size*height/float(width),size);
         glUniform1f(glGetUniformLocation(flashProgram,"seed"),std::fmod(kick*137.f,1.f));
-        glUniform1f(glGetUniformLocation(flashProgram,"strength"),1.4f);
+        glUniform1f(glGetUniformLocation(flashProgram,"strength"),1.2f);
         glBindVertexArray(flashVAO);glDrawArrays(GL_TRIANGLES,0,6);
         glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     }

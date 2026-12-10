@@ -11,7 +11,7 @@
 #include <random>
 #include <vector>
 
-enum class ParticleKind { Smoke = 0, Fire = 1, Ember = 2, Dust = 3, ImpactDust = 4, Spark = 5 };
+enum class ParticleKind { Smoke = 0, Fire = 1, Ember = 2, Dust = 3, ImpactDust = 4, Spark = 5, GunSmoke = 6 };
 
 struct ParticleEmitter
 {
@@ -33,6 +33,7 @@ public:
     void setBudget(int maximumParticles) { budget = maximumParticles; }
     void addEmitter(glm::vec3 position, ParticleKind kind, float rate, float spread);
     void impact(glm::vec3 position, glm::vec3 normal);   // bullet hits a wall or the ground
+    void muzzleSmoke(glm::vec3 position, glm::vec3 direction); // thin puff after each shot
 
     void update(float deltaTime, glm::vec3 cameraPosition, float windTime);
     void draw(const glm::mat4& view, const glm::mat4& projection,

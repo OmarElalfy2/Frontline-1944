@@ -147,3 +147,70 @@ the `--screenshots` tool can produce one from the previous commit if needed.
 - The perimeter wall and lamp posts are simple procedural boxes (now with HD stone texture).
 - No parallax mapping, SSR or TAA. Smoke is billboard-based, not volumetric.
 - SSAO is applied after particles, so smoke in front of a corner can be slightly darkened.
+
+## 12. Final weapon upgrade
+
+**Model choice.** Three downloads were inspected. *M1 Garand + Attachments* (ugangstaa) has no textures.
+*Realistic M1 Garand* (Raymond) has 4K maps but flat wood and several loose parts (clip, bullet, casing).
+**M1 Garand (US Rifle, Cal .30, M1)** by Sky_Hunter has worn, scratched walnut, parkerized steel and full
+4K PBR maps with ambient occlusion, so it was used (CC BY 4.0, see ASSET_CREDITS.md).
+
+**Preparation** – `asset_pipeline/prepare_weapon.py` (Blender, background mode): removes the floating ammo
+clip, applies transforms, orients the muzzle forward (-Z) with the sights up and centres the model. It exports
+a 17.5k-triangle viewmodel GLB (4K colour + normal, 2K ORM) and a 5k-triangle third-person GLB (1K maps).
+`prepare_hd_assets.py` now runs it too.
+
+**Rendering** (`include/imported_weapon.h`)
+- Loads `m1_garand_hd/` first and falls back to the earlier `m1_garand/` model, then to the procedural rifle.
+- 16× anisotropic filtering; sRGB colour texture; tangent-space normal map; ORM map supplies
+  occlusion, roughness and metalness; specular occlusion.
+- Lit by the real sun (moved into view space), the HDR sky (diffuse + roughness-blurred reflections)
+  and **the village shadow map**: the rifle darkens when the player stands in a building's shade.
+- Brief warm point light at the muzzle while firing; the same ACES exposure as the world.
+- Hands (`shaders/soldier.frag`): same sun/sky/shadow lighting and firing light; the atlas's flat
+  yellow hands and black sleeves become skin tone and olive-drab wool for the US rifleman.
+
+**Presentation** – one shared viewmodel field of view (`VIEWMODEL_FOV = 54°`, was 65°) for rifle, hands
+and flash, so the rifle reads at a natural size. Aim-down-sights is aligned automatically: the loader
+finds the top of the front sight post and moves it onto the screen centre. The viewmodel keeps its own
+depth clear and projection, so it never clips into walls. Recoil, bob, sprint and reload poses are
+unchanged (`include/weapon_pose.h`).
+
+**Effects** – smaller procedural muzzle flash, a thin smoke puff from the muzzle per shot (visual only).
+
+**Third person** – AI soldiers and the remote LAN player now hold the textured Garand. It is drawn at the
+existing animated rifle socket with the world PBR shader and casts dynamic shadows. The box rifle is
+used only if the model is missing.
+
+**Unchanged** – damage, ammunition, fire rate, reload time, hit detection, input and networking.
+
+**Verification (actually run)** – clean build; `ctest` 4/4 passed; 20-view screenshot tour with no errors
+in the log. The tour includes forced idle, aim, walk, sprint, reload, fire, shade, side-light and
+third-person shots: `docs/screenshots/12_…20_*.jpg`, before/after in `weapon_before_after.jpg`.
+HIGH preset frame time with the new rifle: 42–48 FPS at 2560×1485 (unchanged from before the upgrade).
+
+**First-person arms (follow-up).** The low-poly soldier rig could not hold the longer HD rifle
+believably: wrong grip points, and forearm stumps facing the camera. It was replaced by the CC0
+*fps arms (rigged only)* model by para. `asset_pipeline/prepare_fp_arms.py` (Blender, background
+mode) does the following:
+- places the rig at the game's first-person camera in the rifle's own coordinates, with the shoulders
+  just behind the eye;
+- limits the IK chains to upper arm and forearm;
+- moves the IK hand controls onto the pistol grip and the stock ahead of the receiver, orienting each
+  hand by a "fingers point here / palm faces there" direction pair, and curls the fingers;
+- bakes the pose, adds olive-drab sleeves, and exports `assets/models/weapons/fp_arms/arms.glb`.
+
+`ImportedWeapon` loads that file with exactly the rifle's transform, so the hands cannot drift during
+aim, bob, sprint, recoil or reload. They are lit by the same sun, sky, shadow map and muzzle flash as
+the rifle. The script renders a preview from the viewmodel camera, plus side views, for tuning.
+
+**Enemy animation (follow-up).** Soldiers chose Walk/Run from "did this frame's move succeed". When
+crowded or near the player that flickers or bounces, which produced running on the spot. Each soldier
+now keeps a smoothed real velocity: legs move only when he really travels (start above 0.5 m/s, stop
+below 0.35 m/s), and he faces his averaged direction. Run/Walk is still chosen by chase/patrol intent.
+`tests/combat_test.cpp` gained a boxed-in check and a jitter check.
+
+**Limitations** – the arms are a single baked pose: there are no separate finger or hand
+animations for reloading (the whole rifle-and-arms unit moves, as before). When aiming, the
+sleeves fill more of the lower screen than in modern games. The running-in-place case is covered by
+the new rule and its tests; it has not been confirmed by a play session.

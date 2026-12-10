@@ -183,6 +183,9 @@ bool SoldierModel::draw(const glm::mat4& vp,const glm::mat4& world,const Soldier
         floatUniform("skyIntensity",light.skyIntensity);
         floatUniform("ambientStrength",light.ambientStrength);
         floatUniform("exposure",light.exposure);
+        floatUniform("muzzleFlash",light.muzzleFlash);
+        glm::mat3 viewToWorld=glm::transpose(glm::mat3(light.view));
+        glUniformMatrix3fv(glGetUniformLocation(program,"viewToWorld"),1,GL_FALSE,glm::value_ptr(viewToWorld));
         glUniformMatrix4fv(glGetUniformLocation(program,"lightSpaceMatrix"),1,GL_FALSE,glm::value_ptr(light.lightSpaceMatrix));
         glBindTexture(GL_TEXTURE_2D,texture); glBindVertexArray(vao); glDrawArrays(GL_TRIANGLES,handsOnly?count:0,handsOnly?handCount:count);
     }

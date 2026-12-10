@@ -46,7 +46,7 @@ void main()
     // Also fade particles right in front of the camera.
     soft *= clamp((viewDepth - 0.3) / 1.2, 0.0, 1.0);
 
-    if (kind == 0 || kind == 3 || kind == 4)
+    if (kind == 0 || kind == 3 || kind == 4 || kind == 6)
     {
         // Smoke / dust: billowing noise shape, lit by sun and sky.
         float shape = 1.0;

@@ -1,125 +1,175 @@
 # Frontline 1944 — HD Remastered
 
-The `rebuild` branch runs a first-person village skirmish or a two-player LAN duel, now with an
-HD remaster renderer: HDR rendering with ACES tone mapping, image-based lighting from the HDR sky,
-blended 4K/2K PBR terrain, soft Poisson shadows with dynamic soldier shadows, SSAO, bloom,
-battlefield particles (smoke, fire, embers, dust, bullet impacts) and a ruined quarter built from
-Blender-optimised photogrammetry. See [GRAPHICS_FINAL_REPORT.md](GRAPHICS_FINAL_REPORT.md) and
-[GRAPHICS_DISCUSSION_GUIDE.md](GRAPHICS_DISCUSSION_GUIDE.md).
+A first-person WWII shooter written from scratch in **C++17 and OpenGL 3.3 Core** for a university
+Computer Graphics course, inspired by *Medal of Honor: Allied Assault*. Fight AI soldiers in a
+war-damaged French village, or play a two-player LAN duel.
 
-Start from the repository root so the executable can find `assets/` and `shaders/`. The village
-textures, models and skybox are local (git-ignored) assets and must also be present on the
-second computer.
+![Village overview](docs/screenshots/02_village_overview.jpg)
 
-## Prepare the HD assets (once per computer)
+| | |
+| --- | --- |
+| ![Fountain square](docs/screenshots/03_fountain_square.jpg) | ![Destroyed district](docs/screenshots/05_destroyed_district.jpg) |
+| ![First-person M1 Garand](docs/screenshots/12_weapon_idle.jpg) | ![Soldier](docs/screenshots/20_third_person_rifle.jpg) |
 
-```sh
-python3 asset_pipeline/prepare_hd_assets.py
+## Features
+
+**Rendering**
+- HDR rendering with MSAA, ACES filmic tone mapping, bloom and colour grading.
+- Physically based (GGX) materials and image-based lighting from the HDR sky. The sun direction is
+  detected from the sky image.
+- Screen-space ambient occlusion.
+- Soft shadows, with animated soldiers casting dynamic shadows.
+- Height fog with sun scattering.
+- Terrain that blends 4K/2K PBR cobblestone, dirt, grass and gravel.
+- Particles: smoke, fire, embers, dust, bullet impacts, muzzle smoke and flashes.
+
+**Weapon and characters**
+- HD M1 Garand with posed first-person arms, lit by the world's sun, sky and shadows.
+- Skeletal-animated soldiers carrying the same textured rifle.
+
+**World**
+- A ruined quarter built from photogrammetry, plus background buildings on the hills.
+
+**Gameplay**
+- Movement with crouch, sprint and jump; collision against buildings and props.
+- Combat with reloading, health, death and respawn.
+- Enemy AI, a menu, HUD and scoreboard, and synthesized audio.
+- Offline LAN multiplayer.
+
+**Graphics presets:** LOW, HIGH and ULTRA, selectable in the menu or on the command line.
+
+Technical details: [GRAPHICS_FINAL_REPORT.md](GRAPHICS_FINAL_REPORT.md). Explanations for the
+project discussion: [GRAPHICS_DISCUSSION_GUIDE.md](GRAPHICS_DISCUSSION_GUIDE.md).
+
+---
+
+## 1. Get the game assets (important)
+
+The `assets/` folder (about 850 MB of textures, models and the HDR sky) is **not stored in Git**;
+it is listed in `.gitignore`. A fresh clone has code and shaders only. Get the assets in one of
+two ways:
+
+- **Recommended:** copy the complete `assets/` folder from a computer that already has it into the
+  repository root, so that you have `Frontline-1944/assets/...`.
+- **Regenerate the HD parts:** `asset_pipeline/prepare_hd_assets.py` downloads the CC0 textures and
+  first-person arms, and uses Blender to rebuild the processed models. The base village models,
+  soldier and trees still need to be copied as above.
+
+The game prints a clear message and uses fallbacks if an HD file is missing.
+
+## 2. Windows 10/11 (MSVC + vcpkg)
+
+**Requirements**
+- Visual Studio 2022 or Build Tools 2022, with the **Desktop development with C++** workload. It
+  includes CMake and Ninja.
+- [vcpkg](https://github.com/microsoft/vcpkg), with the `VCPKG_ROOT` environment variable pointing
+  to it.
+- An up-to-date NVIDIA or AMD driver.
+
+**Install the libraries once** (PowerShell):
+
+```powershell
+git clone https://github.com/microsoft/vcpkg C:\vcpkg
+C:\vcpkg\bootstrap-vcpkg.bat
+setx VCPKG_ROOT C:\vcpkg
+C:\vcpkg\vcpkg install glfw3 glm assimp stb miniaudio enet --triplet x64-windows
 ```
 
-This downloads the Poly Haven CC0 texture sets and, if Blender is on the `PATH`, converts the
-downloaded photogrammetry GLBs from `~/Downloads/Frontline-HD-Assets/manual/`. Missing HD files
-fall back to the original textures, so the game still starts without them.
+Open a new **Developer PowerShell for VS 2022** so `VCPKG_ROOT` and the compiler are available.
 
-## Build and run on Fedora
+**Build, test and run** from the repository root:
 
-```sh
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\run-windows.ps1 -NoRun
+ctest --test-dir build\windows-release --output-on-failure
+.\build\windows-release\frontline_1944.exe --quality ultra --fullscreen
+```
+
+`run-windows.ps1` loads the MSVC x64 environment, then configures and builds a Release build with
+Ninja and vcpkg. It can also start the game with options:
+`.\run-windows.ps1 -GameArgs '--quality','ultra','--fullscreen'`. If Visual Studio is installed
+somewhere unusual, pass `-Vcvars64 "<path>\VC\Auxiliary\Build\vcvars64.bat"`.
+
+## 3. Fedora Linux (GCC + Ninja)
+
+```bash
+sudo dnf install gcc-c++ cmake ninja-build glfw-devel glm-devel assimp-devel stb_image-devel stb_image_write-devel miniaudio-devel enet-devel mesa-libGL-devel
+```
+```bash
 cmake -S . -B build/fedora-release -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/fedora-release -j "$(nproc)"
 ctest --test-dir build/fedora-release --output-on-failure
+```
+```bash
+./build/fedora-release/frontline_1944 --quality high
+```
+
+On a hybrid-graphics laptop, run it on the NVIDIA GPU:
+```bash
 __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia ./build/fedora-release/frontline_1944 --quality high
 ```
 
-## Command-line options
+Always start the game **from the repository root** so it finds `assets/` and `shaders/`.
+Keep Windows and Linux build folders separate.
+
+## 4. Command-line options
 
 | Option | Meaning |
 | --- | --- |
-| `--quality low\|high\|ultra` | Graphics preset (also in **Settings → Graphics**) |
-| `--host`, `--join 192.168.1.20` | Start a LAN match directly |
-| `--enemies 5` | Enemy count for single player (1–8) |
-| `--sky path/to/sky.hdr` | Use another equirectangular HDR sky |
-| `--screenshots folder` | Automatic camera tour: saves 11 PNGs and `performance.txt`, then exits |
+| `--quality low\|high\|ultra` | Graphics preset (default `high`; also in **Settings → Graphics**) |
+| `--fullscreen` | Fullscreen at the monitor's native resolution and refresh rate |
+| `--enemies 1..8` | Number of enemies in single player |
+| `--host` / `--join 192.168.1.20` | Start a LAN match directly |
+| `--sky path\to\sky.hdr` | Use another equirectangular HDR sky |
+| `--screenshots folder` | Automatic camera tour: saves 20 PNGs and `performance.txt`, then exits |
 
-| Preset | MSAA | Shadows | SSAO | Bloom | Particles | Other |
+| Preset | MSAA | Shadows | SSAO | Bloom | Particles | Recommended for |
 | --- | --- | --- | --- | --- | --- | --- |
-| LOW | 2x | 2048², 4 taps, static only | off | off | 250 | single terrain sample |
-| HIGH | 4x | 4096², 12 taps, dynamic soldiers | half res | on | 900 | anti-tiling terrain, sharpening |
-| ULTRA | 8x | 4096², 24 taps, wider penumbra | full res | on | 1800 | stronger sharpening |
+| LOW | 2× | 2048², static | off | off | 250 | integrated GPUs |
+| HIGH | 4× | 4096², dynamic soldiers | half res | on | 900 | RTX 3050-class laptops |
+| ULTRA | 8× | 4096², 24-tap soft | full res | on | 1800 | RTX 4060/5060-class desktops |
 
-## Run the current game on Windows
+## 5. Controls
 
-```powershell
-py asset_pipeline\prepare_hd_assets.py
-powershell -NoProfile -ExecutionPolicy Bypass -File .\run-windows.ps1 -NoRun
-ctest --test-dir build/windows-release --output-on-failure
-.\build\windows-release\frontline_1944.exe --quality ultra
-```
-
-The launcher reads `VCPKG_ROOT`. For a separate Visual Studio installation, pass `-Vcvars64` with the path to its x64 environment batch file. It loads the MSVC x64 environment and builds with CMake, Ninja and the installed x64 vcpkg packages. The current game uses Assimp, GLFW, GLM, stb_image, miniaudio and ENet, plus the bundled GLAD loader. On Linux, configure CMake with these development packages available and launch the resulting binary from the repository root.
-
-Choose **Single Player** for the village encounter. **Settings** controls volume, the number of enemies in the next game (1–8), the graphics preset (LOW / HIGH / ULTRA, applied immediately) and graphics debug information. Use the mouse or the arrow keys and Enter to select menu items. Left and Right adjust a selected setting.
-
-| Control | Action |
+| Key | Action |
 | --- | --- |
-| WASD and mouse | Move and look |
-| Space, Ctrl, Shift | Jump, crouch, sprint |
-| Left mouse, right mouse | Fire, aim down sights |
-| R | Reload from reserve |
-| Tab | Hold for scoreboard |
-| Esc | Pause or resume |
-| Minus, equals | Lower or raise volume |
-| F3, N, H | Graphics information (preset, particle count, FPS in title), normal maps, shadows |
+| WASD + mouse | Move and look |
+| Space / Ctrl / Shift | Jump / crouch / sprint |
+| Left mouse / right mouse | Fire / aim down sights |
+| R | Reload |
+| Tab | Scoreboard (hold) |
+| Esc | Pause menu |
+| − / = | Volume |
+| F3 | Debug info (preset, particles, FPS in the title bar) |
+| N / H | Toggle normal maps / shadows (for demonstrations) |
 
-## Play on a LAN
+## 6. LAN multiplayer
 
-Choose **Host LAN Game** on one computer. On the other, choose **Join LAN Game**, type the host's local IPv4 address and select **Connect**. The host listens on UDP port **19440**. Allow the game through the host's private-network firewall if prompted. For a same-computer test, join **127.0.0.1** from a second instance. The host and guest play against each other. The host resolves cover, damage, scores and respawns. Opening a menu pauses solo play and keeps the LAN match running.
+Both computers need the same build and the same `assets/` folder.
+1. On the host: **Host LAN Game**. The host listens on UDP port **19440**; allow it through the
+   firewall on private networks.
+2. On the other computer: **Join LAN Game**, type the host's IPv4 address (`ipconfig` on Windows),
+   then **Connect**.
 
-The executable also accepts `--host`, `--join 127.0.0.1`, or `--enemies 5`. Run each instance from the repository root.
+To test on a single computer, start two instances and join `127.0.0.1`.
 
-## Soldier, rifle and sound
+## 7. Project layout
 
-The FBX contains a weighted body and helmet and zero embedded animation clips. The temporary animation set uses original joint poses for idle, walk, run, aim, fire and death. The wrists follow the rifle grips. The first-person pass draws the hands and sleeves from the same rig. The existing M1 Garand GLB contains a loose display clip above the receiver. The importer excludes its nine disconnected components and preserves the adjacent rifle geometry.
-
-The audio engine generates the shot, reload, empty, footstep, damage and death effects in memory. The audio test mixes them offline. See [asset credits](ASSET_CREDITS.md) for provenance.
-
-## Original Phase 1 notes
-
-
-Frontline 1944 is a university Computer Graphics project inspired by *Medal of Honor: Allied Assault*. Phase 1 opens a 1280 × 720 OpenGL 3.3 Core window. A fixed camera looks down at an olive and khaki cube suspended above a flat ground plane. Press **Escape** to close the window.
-
-## Build and run on Windows
-
-Use PowerShell in the project root with Visual Studio 2022 Build Tools and the x64 Windows SDK installed. Set `VCPKG_ROOT` to the existing vcpkg installation. Phase 1 uses the `glfw3`, `glad` (0.1.x), and `glm` packages for the `x64-windows` triplet.
-
-```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DVCPKG_TARGET_TRIPLET=x64-windows
-cmake --build build --config Release
-.\build\Release\frontline_1944.exe
-```
-
-To select a toolchain explicitly, append `-DCMAKE_TOOLCHAIN_FILE="path/to/vcpkg/scripts/buildsystems/vcpkg.cmake"` to the configure command, replacing the example path with your own. Visual Studio Developer PowerShell can set `VCPKG_ROOT` to its bundled copy. If you use that shell, check `$env:VCPKG_ROOT` after opening it.
-
-For Debug, use `--config Debug` and launch `.\build\Debug\frontline_1944.exe`. The project selects the matching dynamic MSVC runtime for each configuration.
-
-## Build and run on Fedora
-
-With a C++17 compiler, CMake, Ninja, OpenGL development files, and the GLFW, GLAD 0.1.x, and GLM CMake packages available, use the following commands. A Linux vcpkg installation can supply those packages through `VCPKG_ROOT`.
-
-```sh
-cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build-linux
-./build-linux/frontline_1944
-```
-
-On either platform, launch using a path to the executable. Keep the generated `shaders/` folder beside it. After editing a GLSL file in the source tree, rebuild and relaunch to see the change.
-
-## Project layout
-
-| Path | Purpose |
+| Path | Contents |
 | --- | --- |
-| `src/main.cpp` | Window, colored geometry, static camera, and render loop |
-| `include/shader.h`, `src/shader.cpp` | Load, compile, and link the two shader stages |
-| `shaders/` | GLSL 3.30 vertex and fragment shaders |
-| `assets/` | Reserved for original or licensed game assets |
-| `docs/overview.md` | Walkthrough of the graphics pipeline and window checks |
-| `CMakeLists.txt`, `AGENTS.md`, `.gitignore` | Build configuration, development rules, and local file exclusions |
+| `src/main.cpp` | Window, game loop, render passes |
+| `src/post_process.cpp`, `shaders/composite.frag`, `ssao.frag`, `bloom_*.frag` | HDR framebuffer, SSAO, bloom, tone mapping |
+| `shaders/basic.frag` | World PBR shading, terrain blending, shadows, fog |
+| `src/particles.cpp`, `shaders/particle.*` | Particle system |
+| `include/imported_weapon.h` | HD rifle and first-person arms |
+| `src/world_models.cpp` | Imported village models, third-person rifle |
+| `src/soldier_*.cpp`, `shaders/soldier.*` | Skinned, animated soldiers |
+| `include/enemy_patrol.h`, `include/combat_core.h` | AI and combat rules |
+| `src/lan_match.cpp` | ENet LAN networking |
+| `asset_pipeline/` | Asset download and Blender processing scripts |
+| `tests/` | Automated tests (animation, combat, audio, LAN loopback) |
+
+## 8. Credits
+
+All third-party assets are CC0 or CC BY 4.0. Authors, sources and changes are listed in
+[ASSET_CREDITS.md](ASSET_CREDITS.md).

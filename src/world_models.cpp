@@ -330,6 +330,14 @@ WorldModels::WorldModels():impl(std::make_unique<Impl>()) {
         try {auto model=std::make_unique<Model>(); model->load(dir/relative,2048);impl->models.emplace(key,std::move(model));active.insert(key);}
         catch(const std::exception& e){std::cerr<<"World model skipped ("<<key<<"): "<<e.what()<<'\n';}
     }
+    // HD remaster: optimised M1 Garand for third-person soldiers (not placed in
+    // the village; drawn at each soldier's rifle socket by drawRifle()).
+    try {
+        auto rifle=std::make_unique<Model>();
+        rifle->load("assets/models/weapons/m1_garand_world/model.glb",1024);
+        impl->models.emplace("rifle",std::move(rifle));
+    } catch(const std::exception& e){ std::cerr<<"Third-person rifle model unavailable: "<<e.what()<<'\n'; }
+
     auto add=[&](std::string key,glm::vec3 p,float yaw,glm::vec3 size){if(has(key))impl->placements.push_back({key,p,yaw,size});};
 
     // TASK_24_VILLAGE_LAYOUT
@@ -660,4 +668,31 @@ void WorldModels::addColliders(
         }
 
     }
+}
+
+
+// =============================================================
+// THIRD-PERSON RIFLE
+// The soldier animation provides a "socket" matrix at the right hand:
+// +Z points along the barrel, +Y up (see CombatDisplay). The GLB was
+// prepared with the muzzle along -Z, centred, 2.0 units long, so we turn
+// it around, scale it to a real Garand length and slide it forward so the
+// pistol grip sits in the hand.
+// =============================================================
+bool WorldModels::hasRifle() const
+{
+    return impl && impl->models.count("rifle") != 0;
+}
+
+void WorldModels::drawRifle(unsigned int shaderID, const glm::mat4& socket, bool depth) const
+{
+    if (!hasRifle())
+        return;
+    const auto& rifle = *impl->models.at("rifle");
+    const float length = 1.10f;                      // metres, M1 Garand
+    glm::mat4 matrix = glm::translate(socket, glm::vec3(0.0f, 0.035f, 0.20f));
+    matrix = glm::rotate(matrix, glm::radians(180.0f), glm::vec3(0, 1, 0));
+    matrix = glm::scale(matrix, glm::vec3(length / std::max(rifle.high.z - rifle.low.z, 0.001f)));
+    matrix = glm::translate(matrix, -(rifle.low + rifle.high) * 0.5f);
+    rifle.render(shaderID, matrix, depth);
 }

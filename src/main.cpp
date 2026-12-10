@@ -191,6 +191,7 @@ int main(int argc,char** argv)
     GraphicsSettings graphics;
     std::string skyPath="assets/skybox/sky.hdr";
     std::string screenshotFolder;
+    bool fullscreen=false;   // --fullscreen: native resolution of the main monitor
     for(int i=1;i<argc;++i){
         const std::string option=argv[i];
         const bool hasValue=i+1<argc;
@@ -212,6 +213,7 @@ int main(int argc,char** argv)
         }
         else if(option=="--sky" && hasValue)skyPath=argv[++i];
         else if(option=="--screenshots" && hasValue)screenshotFolder=argv[++i];
+        else if(option=="--fullscreen")fullscreen=true;
         else {std::cerr<<"Unknown option: "<<option<<"\n";return 1;}
     }
     if(startHost && startJoin){std::cerr<<"Choose either --host or --join.\n";return 1;}
@@ -241,10 +243,16 @@ int main(int argc,char** argv)
 
     glfwWindowHint(GLFW_SAMPLES, 4);
 
+    // Fullscreen uses the main monitor's own resolution and refresh rate.
+    GLFWmonitor* monitor = fullscreen ? glfwGetPrimaryMonitor() : nullptr;
+    const GLFWvidmode* mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
+    if (mode) glfwWindowHint(GLFW_REFRESH_RATE, mode->refreshRate);
+
     GLFWwindow* window = glfwCreateWindow(
-        tourMode ? 1600 : WIDTH, tourMode ? 900 : HEIGHT,
+        mode ? mode->width : (tourMode ? 1600 : WIDTH),
+        mode ? mode->height : (tourMode ? 900 : HEIGHT),
         "Frontline 1944",
-        nullptr, nullptr
+        mode ? monitor : nullptr, nullptr
     );
 
     if (!window)
@@ -903,6 +911,11 @@ int main(int argc,char** argv)
         // Floating dust motes around the player.
         particles.addEmitter(camera.position, ParticleKind::Dust, 22.0f, 7.0f);
 
+        // Third-person rifles: collect each soldier's rifle socket, then draw the
+        // textured M1 Garand there with the world shader (colour and shadow passes).
+        std::vector<glm::mat4> rifleSockets;
+        if (world.hasRifle()) combatDisplay.rifleSockets = &rifleSockets;
+
         ScreenshotTour tour(screenshotFolder);
         if (tour.active())
         {
@@ -1133,6 +1146,9 @@ int main(int argc,char** argv)
             if(combatEvent==combat::Weapon::Event::Empty)audio.play(Cue::Empty);
             if (combatEvent == combat::Weapon::Event::Shot)
             {
+                // Visual only: a thin smoke puff drifts from the muzzle.
+                particles.muzzleSmoke(camera.position + camera.front * 1.35f - camera.up * 0.10f + camera.right * 0.07f,
+                                      camera.front);
                 // Visual only: dust and sparks where the bullet meets a wall or
                 // the ground. Damage is still decided by the combat code.
                 {
@@ -1175,7 +1191,21 @@ int main(int argc,char** argv)
                 volume=std::clamp(volume+(louder?.1f:-.1f),0.f,1.f);menu.volume=volume;audio.setVolume(volume);
             }
             volumeKeyHeld=louder||quieter;
-            weaponPose.update(gameDt,playerTravel,sprinting,aiming);
+            {
+                // The screenshot tour can force a weapon state (visual only).
+                const TourShot* shot = tour.active() ? &tour.current() : nullptr;
+                const float travel = shot && (shot->move || shot->sprint) ? (shot->sprint ? 5.5f : 3.0f) * deltaTime : playerTravel;
+                weaponPose.update(shot ? deltaTime : gameDt, travel,
+                                  shot ? shot->sprint : sprinting, shot ? shot->aim : aiming);
+                if (shot && shot->reload) combatWeapon.reloadLeft = combat::Weapon::reloadDuration * 0.5f;
+                if (shot && shot->fire)
+                {
+                    combatWeapon.kick = 0.97f;
+                    if (frameCount % 20 == 0)
+                        particles.muzzleSmoke(camera.position + camera.front * 1.35f - camera.up * 0.10f + camera.right * 0.07f,
+                                              camera.front);
+                }
+            }
             bool currentN =
                 glfwGetKey(window, GLFW_KEY_N)
                 == GLFW_PRESS;
@@ -1262,10 +1292,18 @@ int main(int argc,char** argv)
                 camera.resetLook(shot.yaw, shot.pitch);
                 if (shot.lookAtEnemy && !enemies.empty())
                 {
-                    // Stand 4.5 m from the first enemy, looking at its chest.
+                    // Stand 3.2 m from the first enemy, looking at its chest.
                     glm::vec3 target = enemies[0].center;
                     glm::vec3 away = glm::normalize(glm::vec3(0.6f, 0.0f, 1.0f));
-                    camera.position = target + away * 4.5f;
+                    // Third-person rifle view: stand beside the soldier (perpendicular
+                    // to the barrel from last frame) so the rifle is seen side-on.
+                    if (shot.name.find("third_person") != std::string::npos && !rifleSockets.empty())
+                    {
+                        glm::vec3 barrel = glm::vec3(rifleSockets[0][2]);
+                        glm::vec3 side = glm::cross(glm::vec3(0, 1, 0), barrel);
+                        if (glm::length(side) > 0.1f) away = glm::normalize(side * 0.9f + barrel * 0.45f);
+                    }
+                    camera.position = target + away * (shot.name.find("third_person") != std::string::npos ? 2.4f : 3.2f);
                     camera.position.y = target.y + 0.75f;
                     glm::vec3 look = glm::normalize(target - camera.position);
                     camera.resetLook(glm::degrees(std::atan2(look.z, look.x)), glm::degrees(std::asin(look.y)));
@@ -1306,6 +1344,7 @@ int main(int argc,char** argv)
             const bool showEnemies = !multiplayer && menu.screen!=Screen::Main && menu.screen!=Screen::Join;
             auto drawCharacters = [&](const glm::mat4& viewProjection)
             {
+                rifleSockets.clear();
                 if(showEnemies)for(const auto& enemy:enemies)
                     combatDisplay.drawEnemy(viewProjection,enemy.center,enemy.target,enemy.yaw,enemy.pose);
                 if(lan.connected()){
@@ -1339,6 +1378,12 @@ int main(int argc,char** argv)
                 glEnable(GL_POLYGON_OFFSET_FILL);
                 glPolygonOffset(1.5f, 2.0f);
                 drawCharacters(worldLightMatrix);
+                if (!rifleSockets.empty())
+                {
+                    shadowShader.use();   // lightSpaceMatrix is still set from the bake
+                    for (const auto& socket : rifleSockets)
+                        world.drawRifle(shadowShader.ID, socket, true);
+                }
                 glDisable(GL_POLYGON_OFFSET_FILL);
                 activeShadowMap = dynamicDepthMap;
             }
@@ -1553,6 +1598,12 @@ int main(int argc,char** argv)
             glBindTexture(GL_TEXTURE_2D, activeShadowMap);
             glActiveTexture(GL_TEXTURE0);
             drawCharacters(projection*view);
+            if (!rifleSockets.empty())
+            {
+                shader.use();
+                for (const auto& socket : rifleSockets)
+                    world.drawRifle(shader.ID, socket, false);
+            }
 
             // =================================
             // PARTICLES, THEN POST-PROCESSING
@@ -1564,11 +1615,19 @@ int main(int argc,char** argv)
                            sunDirection, sunColor * sunStrength, static_cast<float>(currentFrame));
             post.finish(projection, exposure, 0.0f);
 
-            // Camera-space weapon pass, after the complete world scene.
+            // Camera-space weapon pass, after the complete world scene. It has
+            // its own depth clear and projection, so the rifle never clips into walls.
+            lighting.shadowTexture = shadowsEnabled ? activeShadowMap : 0;
+            lighting.muzzleFlash = playing ? glm::smoothstep(0.76f, 1.0f, combatWeapon.kick) : 0.0f;
+            glActiveTexture(GL_TEXTURE3);
+            glBindTexture(GL_TEXTURE_2D, activeShadowMap);
+            glActiveTexture(GL_TEXTURE4);
+            glBindTexture(GL_TEXTURE_2D, skyTexture);
+            glActiveTexture(GL_TEXTURE0);
             if(playing && playerLife.alive()){
                 auto model=weaponPose.transform(combatWeapon.kick,combatWeapon.reloadPose());
                 firstPersonWeapon.draw(width,height,model);
-                combatDisplay.drawHands(width,height,model);
+                if(!firstPersonWeapon.hasArms()) combatDisplay.drawHands(width,height,model);
                 combatDisplay.drawMuzzleFlash(width,height,model,combatWeapon.kick);
             }
             if(playing)overlay.combat(combatWeapon,playerLife,weaponPose,kills,hitMarker);

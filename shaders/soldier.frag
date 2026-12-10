@@ -12,7 +12,8 @@ uniform sampler2DShadow shadowMap;   // unit 3
 uniform sampler2D skyTexture;        // unit 4
 uniform bool textured, hit, hdrOutput, shadowsEnabled;
 uniform vec3 sunDirection, sunColor, cameraPosition, viewSunDirection;
-uniform float sunStrength, skyIntensity, ambientStrength, exposure;
+uniform float sunStrength, skyIntensity, ambientStrength, exposure, muzzleFlash;
+uniform mat3 viewToWorld;   // first-person: camera space -> world directions
 uniform mat4 lightSpaceMatrix;
 out vec4 color;
 
@@ -24,9 +25,9 @@ vec3 sky(vec3 d, float lod){
     return textureLod(skyTexture, uv, lod).rgb * skyIntensity;
 }
 
-float shadowFactor(vec3 n, vec3 l){
+float shadowFactor(vec3 worldPos, vec3 n){
     if(!shadowsEnabled) return 0.0;
-    vec4 p = lightSpaceMatrix * vec4(WorldPosition + n*0.03, 1.0);
+    vec4 p = lightSpaceMatrix * vec4(worldPos + n*0.03, 1.0);
     vec3 c = p.xyz/p.w*0.5+0.5;
     if(any(lessThan(c.xy,vec2(0.0))) || any(greaterThan(c,vec3(1.0)))) return 0.0;
     vec2 texel = 1.0/vec2(textureSize(shadowMap,0));
@@ -50,7 +51,7 @@ void main(){
         albedo = max(albedo, vec3(0.028, 0.030, 0.026)) * (1.0 + 0.08*weave);
         vec3 l = normalize(sunDirection);
         vec3 v = normalize(cameraPosition - WorldPosition);
-        float shadow = shadowFactor(n, l);
+        float shadow = shadowFactor(WorldPosition, n);
         // Fabric: wrapped diffuse softens the terminator like cloth does.
         float wrap = max((dot(n,l)+0.25)/1.25, 0.0);
         vec3 direct = albedo/PI * sunColor*sunStrength*PI * wrap * (1.0-shadow);
@@ -66,9 +67,34 @@ void main(){
         return;
     }
 
-    // First-person sleeves: same lighting idea, view-space sun, own tone map.
-    float sun = max(dot(n, normalize(viewSunDirection)), 0.0);
-    vec3 lit = albedo * (0.55 + 1.6*sun);
+    // Viewmodel near-clip: hide arm geometry closer than 22 cm to the eye, so
+    // the open end of a sleeve never fills the screen.
+    if (length(WorldPosition) < 0.22) discard;
+
+    // First-person material fix-up: the low-poly atlas paints the hands flat
+    // yellow and the sleeves black. The player is a US rifleman, so give the
+    // hands a natural skin tone and the sleeves olive-drab wool with a weave.
+    float luma = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+    float weave = 0.5 + 0.5 * sin(UV.x * 4200.0) * sin(UV.y * 4200.0);
+    if (albedo.r > albedo.b * 1.6 && luma > 0.08)
+        albedo = vec3(0.46, 0.30, 0.22) * (0.92 + 0.08 * weave);      // skin
+    else if (luma < 0.06)
+        albedo = vec3(0.075, 0.068, 0.040) * (0.94 + 0.12 * weave);   // OD wool
+
+    // First-person hands and sleeves (drawn after post-processing, in camera
+    // space): the same sun, sky and shadow map as the world, plus the muzzle
+    // flash, then the same ACES curve as composite.frag.
+    vec3 worldN = normalize(viewToWorld * n);
+    vec3 worldPos = cameraPosition + viewToWorld * WorldPosition;
+    float visible = 1.0 - shadowFactor(worldPos, worldN);
+    float wrap = max((dot(n, normalize(viewSunDirection)) + 0.3) / 1.3, 0.0);
+    vec3 lit = albedo * sunColor * sunStrength * wrap * visible;
+    lit += albedo * mix(vec3(0.30,0.26,0.20)*sunStrength, sky(worldN, 7.5), smoothstep(-0.6,0.6,worldN.y)) * ambientStrength;
+    vec3 toFlash = vec3(0.0, 0.05, -1.0) - WorldPosition;
+    lit += albedo * max(dot(n, normalize(toFlash)), 0.0) * vec3(5.0,2.6,1.0) * muzzleFlash / max(dot(toFlash,toFlash), 0.05) * 0.3;
+    // Back faces are the inside of the sleeve seen through its open elbow
+    // end: keep them almost black, like the shadowed inside of a cuff.
+    if (!gl_FrontFacing) lit = albedo * 0.08;
     lit = aces(lit * exposure);
     color = vec4(pow(lit, vec3(1.0/2.2)), 1.0);
     if(hit) color.rgb = mix(color.rgb, vec3(1,.28,.16), .45);

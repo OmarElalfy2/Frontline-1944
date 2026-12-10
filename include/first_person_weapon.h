@@ -55,7 +55,7 @@ public:
         glClear(GL_DEPTH_BUFFER_BIT);
 
         const float aspect = static_cast<float>(width) / static_cast<float>(height);
-        const glm::mat4 projection = glm::perspective(glm::radians(65.0f), aspect, 0.03f, 8.0f);
+        const glm::mat4 projection = glm::perspective(glm::radians(VIEWMODEL_FOV), aspect, 0.03f, 8.0f);
         glUseProgram(program);
         glUniformMatrix4fv(glGetUniformLocation(program, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
         glUniformMatrix4fv(glGetUniformLocation(program, "model"), 1, GL_FALSE, glm::value_ptr(model));
@@ -84,6 +84,10 @@ public:
         if (cull) glEnable(GL_CULL_FACE);
         if (blend) glEnable(GL_BLEND);
     }
+
+    // True when the textured rifle brought its own posed first-person arms;
+    // the old low-poly soldier hands are then not drawn.
+    bool hasArms() const { return importedWeapon.hasArms; }
 
 private:
     ImportedWeapon importedWeapon;

@@ -17,6 +17,8 @@ struct SceneLighting
     glm::mat4 lightSpaceMatrix{1.0f};            // world (scaled) -> shadow map
     bool shadowsEnabled = true;
     unsigned int skyTexture = 0;                 // HDR panorama (OpenGL texture id)
+    unsigned int shadowTexture = 0;              // current sun shadow map (depth, compare mode)
+    float muzzleFlash = 0.0f;                    // 0..1, lights the rifle and hands when firing
 
     glm::vec3 viewSunDirection() const
     {

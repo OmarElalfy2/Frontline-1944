@@ -1,6 +1,7 @@
 #pragma once
 #include <memory>
 #include <string>
+#include <glm/glm.hpp>
 
 bool importedWorldHas(const std::string& key);
 
@@ -18,6 +19,10 @@ public:
         float time
     ) const;
     void drawDepth(unsigned int shaderID) const;
+
+    // Third-person rifle at a soldier's rifle socket (scaled world space).
+    bool hasRifle() const;
+    void drawRifle(unsigned int shaderID, const glm::mat4& socket, bool depth) const;
 
     void addColliders(
         CollisionWorld& collision

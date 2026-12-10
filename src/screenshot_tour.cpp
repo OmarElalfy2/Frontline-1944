@@ -30,6 +30,23 @@ ScreenshotTour::ScreenshotTour(std::string outputFolder) : folder(std::move(outp
         {"10_church_plaza",        {0, 1.75f, -7},   -90, 6},
         {"11_outskirts",           {-22, 9.0f, 24},  -55, -14},
     };
+    // Weapon close-ups: same viewpoint so the states can be compared.
+    auto weapon = [&](std::string name, glm::vec3 position, float yaw, float pitch)
+    {
+        TourShot shot{name, position, yaw, pitch};
+        shots.push_back(shot);
+        return &shots.back();
+    };
+    weapon("12_weapon_idle", {4, 1.75f, -1}, -52, 2);
+    weapon("13_weapon_aim", {4, 1.75f, -1}, -52, 2)->aim = true;
+    weapon("14_weapon_move", {4, 1.75f, -1}, -52, 2)->move = true;
+    weapon("15_weapon_sprint", {4, 1.75f, -1}, -52, 2)->sprint = true;
+    weapon("16_weapon_reload", {4, 1.75f, -1}, -52, 2)->reload = true;
+    weapon("17_weapon_fire", {4, 1.75f, -1}, -52, 2)->fire = true;
+    weapon("18_weapon_shade", {18.5f, 1.75f, 9}, -100, 0);
+    weapon("19_weapon_low_sun_side", {-6, 1.75f, 9}, 150, -6);
+    TourShot third{"20_third_person_rifle", {0, 1.75f, 0}, 0, 0, false, true};
+    shots.push_back(third);
 }
 
 bool ScreenshotTour::frameDone(int width, int height, float frameSeconds)

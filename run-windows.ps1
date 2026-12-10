@@ -2,7 +2,9 @@
 param(
     [switch]$NoRun,
     [string]$VcpkgRoot = $env:VCPKG_ROOT,
-    [string]$Vcvars64
+    [string]$Vcvars64,
+    # Options passed to the game, e.g. -GameArgs '--quality','ultra','--fullscreen'
+    [string[]]$GameArgs = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,7 +86,7 @@ try {
     if (!$NoRun) {
         Write-Host '=== Launching Frontline 1944 ===' -ForegroundColor Cyan
         # Current directory is the repository root for relative assets/shaders.
-        & $exe
+        & $exe @GameArgs
         if ($LASTEXITCODE -ne 0) { throw "Game exited with code $LASTEXITCODE" }
     }
 } finally {

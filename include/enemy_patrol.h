@@ -4,6 +4,7 @@
 #include "enemy_core.h"
 #include "soldier_pose.h"
 #include <glm/gtc/matrix_transform.hpp>
+#include <cmath>
 #include <vector>
 
 namespace combat {
@@ -23,7 +24,19 @@ struct Enemy {
     Target target;
     float yaw=0, patrolSign=1, sightLeft=0, memory=0, shotLeft=2, flash=0, rest=0;
     bool seesPlayer=false;
+    // Smoothed real ground velocity. The walk/run animation is chosen from
+    // this, so a soldier pressed against a wall does not run on the spot.
+    glm::vec3 velocity{0};
 };
+// Legs only animate while the soldier is really travelling. Run (chasing) or
+// Walk (patrol) is chosen by intent; the smoothed real speed decides whether
+// he moves at all, with a little hysteresis so the clips do not flicker.
+inline SoldierAction locomotion(const Enemy& e,bool pursuing){
+    float speed=glm::length(glm::vec2(e.velocity.x,e.velocity.z));
+    bool wasMoving=e.pose.action==SoldierAction::Walk||e.pose.action==SoldierAction::Run;
+    if(speed<(wasMoving?0.35f:0.5f)) return SoldierAction::Idle;   // walk is 1.1 m/s, run 2.2 m/s
+    return pursuing?SoldierAction::Run:SoldierAction::Walk;
+}
 inline bool clearSight(const CollisionWorld& world,glm::vec3 from,glm::vec3 to){
     glm::vec3 ray=to-from;
     float distance=glm::length(ray);
@@ -102,7 +115,9 @@ inline bool updateEnemy(Enemy& e,const std::vector<Enemy>& group,const Collision
         if(e.seesPlayer){e.memory=2.6f;e.lastSeen=player;}
     }
     if(!life.alive()){e.memory=0;e.seesPlayer=false;}
+    const float smoothing=1.f-std::exp(-10.f*std::max(dt,0.f));
     if(e.seesPlayer && distance<11){
+        e.velocity*=1.f-smoothing;
         e.yaw=std::atan2(player.x-e.center.x,player.z-e.center.z);
         glm::vec3 look=player-eye;
         e.pose.aimPitch=glm::degrees(std::atan2(look.y,glm::length(glm::vec2(look.x,look.z))));
@@ -115,13 +130,18 @@ inline bool updateEnemy(Enemy& e,const std::vector<Enemy>& group,const Collision
     glm::vec3 goal=pursuing?e.lastSeen:e.spawn+glm::vec3(2.6f*e.patrolSign,0,0);
     glm::vec3 dir(goal.x-e.center.x,0,goal.z-e.center.z);
     bool moved=false;
+    const glm::vec3 before=e.center;
     if(glm::length(dir)>.15f && (pursuing||e.rest==0)){
         auto step=glm::normalize(dir)*(pursuing?2.2f:1.1f)*dt;
         moved=moveEnemy(e,world,group,step,player);
         if(!moved && pursuing) moved=moveEnemy(e,world,group,glm::vec3(-step.z,0,step.x)*e.patrolSign,player);
     }
     if(!moved && !pursuing && e.rest==0){e.patrolSign=-e.patrolSign;e.rest=.65f;}
-    e.pose.advance(moved?(pursuing?SoldierAction::Run:SoldierAction::Walk):SoldierAction::Idle,dt);
+    if(dt>0) e.velocity+=((e.center-before)/dt-e.velocity)*smoothing;
+    // Face the averaged direction of travel, not the last single step, so a
+    // soldier sliding along a wall does not snap left and right.
+    if(glm::length(glm::vec2(e.velocity.x,e.velocity.z))>.3f) e.yaw=std::atan2(e.velocity.x,e.velocity.z);
+    e.pose.advance(locomotion(e,pursuing),dt);
     return false;
 }
 inline bool shootNearest(std::vector<Enemy>& enemies,const CollisionWorld& world,glm::vec3 origin,glm::vec3 direction){

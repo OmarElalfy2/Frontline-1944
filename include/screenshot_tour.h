@@ -14,6 +14,8 @@ struct TourShot
     float yaw, pitch;
     bool menu = false;      // show the main menu instead of gameplay
     bool lookAtEnemy = false;
+    // Forced first-person weapon states (visual only).
+    bool aim = false, move = false, sprint = false, reload = false, fire = false;
 };
 
 class ScreenshotTour

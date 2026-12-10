@@ -93,3 +93,31 @@ downloaded and can be tried with `--sky <file>`; they are not used by default.
 Particle shapes (smoke, fire, embers, dust, sparks), the muzzle-flash star-burst, terrain
 blending, procedural wood/steel rifle shading and the woven fabric detail are generated in
 shaders; no external images are used for them.
+
+## HD M1 Garand (final weapon upgrade)
+
+- Model: **M1 Garand (US Rifle, Caliber .30, M1)** by **Sky_Hunter** —
+  https://sketchfab.com/3d-models/m1-garand-us-rifle-caliber-30-m1-1be4bb0f8c05423abdccb50b779de6e6 —
+  license **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/), read from the GLB metadata.
+- Changes (`asset_pipeline/prepare_weapon.py`, Blender 5.2 background mode): the loose ammunition
+  clip beside the rifle was removed; transforms applied; rotated so the muzzle points along -Z and
+  the sights up; centred. Viewmodel copy keeps all 17,518 triangles with 4K colour and normal maps
+  and a 2K packed occlusion/roughness/metal map. The third-person copy is decimated to 5,000 triangles
+  with 1K maps. The original download is unchanged.
+- Used for: the first-person rifle (`assets/models/weapons/m1_garand_hd/`) and the rifles carried by AI
+  soldiers and the remote LAN player (`assets/models/weapons/m1_garand_world/`).
+- Evaluated but not used: *Realistic M1 Garand* by Raymond (CC BY 4.0; flatter wood texture and
+  several loose parts) and *M1 Garand + Attachments* by ugangstaa (CC BY 4.0; untextured).
+- The previous M1 Garand by CG_Soup (above) is still supported as a fallback if the HD folder is absent.
+
+## First-person arms
+
+- **fps arms (rigged only)** by **para** — https://opengameart.org/content/fps-arms-rigged-only —
+  license **CC0** (public domain; credit given as a courtesy).
+- Changes (`asset_pipeline/prepare_fp_arms.py`, Blender 5.2 background mode): the rig was scaled and
+  placed at the game's first-person camera, its IK hands were posed on the HD M1 Garand (right hand on
+  the pistol grip, left hand under the stock ahead of the receiver), the fingers were curled into a
+  grip, and the pose was baked into a static mesh. Arms are covered by olive-drab M1941-style sleeves,
+  only the hands stay bare, and the skin texture was warmed slightly. The download is kept unchanged in
+  `~/Downloads/Frontline-HD-Assets/weapons/fps_arms/`.
+- The earlier first-person hands taken from the low-poly soldier rig are now only a fallback.

@@ -101,6 +101,20 @@ void ParticleSystem::impact(glm::vec3 position, glm::vec3 normal)
     }
 }
 
+void ParticleSystem::muzzleSmoke(glm::vec3 position, glm::vec3 direction)
+{
+    for (int i = 0; i < 3 && static_cast<int>(particles.size()) < budget; ++i)
+    {
+        Particle p{};
+        p.kind = ParticleKind::GunSmoke;
+        p.position = position + direction * uniform(0.0f, 0.25f);
+        p.velocity = direction * uniform(0.6f, 1.4f) + glm::vec3(uniform(-0.1f, 0.1f), uniform(0.15f, 0.4f), uniform(-0.1f, 0.1f));
+        p.life = uniform(0.9f, 1.6f); p.size = uniform(0.04f, 0.07f); p.growth = uniform(0.2f, 0.32f);
+        p.rotation = uniform(0.0f, 6.28f); p.spin = uniform(-0.6f, 0.6f); p.seed = uniform(0.0f, 100.0f);
+        particles.push_back(p);
+    }
+}
+
 void ParticleSystem::update(float deltaTime, glm::vec3 cameraPosition, float windTime)
 {
     // Ambient dust follows the player so the air always feels thick.
@@ -135,6 +149,7 @@ void ParticleSystem::update(float deltaTime, glm::vec3 cameraPosition, float win
             p.velocity += glm::vec3(std::sin(p.age * 3.0f + p.seed), 0.0f, std::cos(p.age * 2.7f + p.seed)) * 1.5f * deltaTime;
             p.velocity += wind * 0.6f * deltaTime;
             break;
+        case ParticleKind::GunSmoke:
         case ParticleKind::ImpactDust:
             p.velocity *= 1.0f - 2.5f * deltaTime;
             p.velocity.y -= 0.3f * deltaTime;
@@ -200,6 +215,7 @@ void ParticleSystem::draw(const glm::mat4& view, const glm::mat4& projection,
         case ParticleKind::Dust:       color = {0.85f, 0.78f, 0.65f, 0.6f * std::sin(3.1416f * t)}; break;
         case ParticleKind::ImpactDust: color = {0.55f, 0.48f, 0.40f, 0.7f * (1.0f - t)}; break;
         case ParticleKind::Spark:      color = {1.0f, 0.75f, 0.35f, 1.0f - t}; break;
+        case ParticleKind::GunSmoke:   color = {0.50f, 0.50f, 0.48f, 0.16f * (1.0f - t)}; break;
         }
 
         float c = std::cos(p->rotation), s = std::sin(p->rotation);

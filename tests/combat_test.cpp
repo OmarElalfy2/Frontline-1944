@@ -1,4 +1,5 @@
 #include "enemy_patrol.h"
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 void check(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
@@ -32,6 +33,23 @@ int main(){
     e.center={0,.9f,-15};e.sightLeft=0;
     combat::updateEnemy(e,enemies,open,player,life,.04f,0);
     check(e.center.z>-15 && e.pose.action==SoldierAction::Run,"pursuit");
+    // A chasing soldier boxed in by walls must stop running on the spot.
+    CollisionWorld pocket(40);
+    pocket.addBox({-1,0,-6},{1,3,-5.8f},glm::mat4(1));
+    pocket.addBox({-1,0,-8},{-.6f,3,-5.8f},glm::mat4(1));
+    pocket.addBox({.6f,0,-8},{1,3,-5.8f},glm::mat4(1));
+    combat::Enemy boxed;boxed.center=boxed.spawn={0,.9f,-6.5f};
+    boxed.memory=10;boxed.lastSeen=player;boxed.sightLeft=100;
+    std::vector<combat::Enemy> alone{boxed};
+    for(int i=0;i<90;++i)combat::updateEnemy(alone[0],alone,pocket,player,life,.02f,2);
+    check(alone[0].pose.action!=SoldierAction::Run,"no running in place");
+    // Jittering back and forth (e.g. pushed by other soldiers) averages to no
+    // travel, so the legs must stop; real travel keeps the run.
+    combat::Enemy jitter;jitter.pose.action=SoldierAction::Run;
+    for(int i=0;i<40;++i){glm::vec3 v(i%2?2.2f:-2.2f,0,0);jitter.velocity+=(v-jitter.velocity)*(1.f-std::exp(-.2f));}
+    check(combat::locomotion(jitter,true)==SoldierAction::Idle,"jitter is not running");
+    jitter.velocity={0,0,2.2f};
+    check(combat::locomotion(jitter,true)==SoldierAction::Run,"real travel runs");
     life.hurt(100);life.hurt(100);
     check(life.deaths==1,"death count");
     for(int i=0;i<151;++i)life.update(.02f);
