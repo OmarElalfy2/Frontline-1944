@@ -1,0 +1,201 @@
+#include "world_models.h"
+#include "texture.h"
+#include <glad/gl.h>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <assimp/Importer.hpp>
+#include <assimp/scene.h>
+#include <assimp/postprocess.h>
+#include <assimp/material.h>
+#if __has_include(<stb/stb_image.h>)
+#include <stb/stb_image.h>
+#else
+#include <stb_image.h>
+#endif
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <limits>
+#include <initializer_list>
+#include <utility>
+#include <map>
+#include <set>
+#include <stdexcept>
+#include <vector>
+
+namespace {
+namespace fs = std::filesystem;
+std::set<std::string> active;
+struct Mesh { GLuint vao=0, vbo=0, ebo=0; GLsizei count=0; unsigned material=0; };
+struct Surface { MaterialMaps maps{}; glm::vec3 tint{1}; bool cutout=false; };
+
+// Uses the same bottom-left image convention as the existing texture loader.
+struct Pixels { int w=1,h=1; std::vector<unsigned char> rgba; };
+Pixels decode(const aiScene* scene, const fs::path& base, const aiString& name) {
+    Pixels p; int channels=0; unsigned char* raw=nullptr;
+    stbi_set_flip_vertically_on_load(1);
+    if (const aiTexture* t=scene->GetEmbeddedTexture(name.C_Str())) {
+        if (t->mHeight==0) raw=stbi_load_from_memory(reinterpret_cast<const unsigned char*>(t->pcData),static_cast<int>(t->mWidth),&p.w,&p.h,&channels,4);
+        else {
+            p.w=t->mWidth; p.h=t->mHeight; p.rgba.resize(size_t(p.w)*p.h*4);
+            for(int y=0;y<p.h;++y) for(int x=0;x<p.w;++x) {
+                const auto& q=t->pcData[(p.h-1-y)*p.w+x];
+                size_t i=(size_t(y)*p.w+x)*4;
+                p.rgba[i]=q.r; p.rgba[i+1]=q.g; p.rgba[i+2]=q.b; p.rgba[i+3]=q.a;
+            }
+            return p;
+        }
+    } else {
+        std::string n=name.C_Str(); std::replace(n.begin(),n.end(),'\\','/');
+        raw=stbi_load((base/fs::path(n)).string().c_str(),&p.w,&p.h,&channels,4);
+    }
+    if(!raw) throw std::runtime_error("Cannot decode texture: "+std::string(name.C_Str()));
+    p.rgba.assign(raw,raw+size_t(p.w)*p.h*4); stbi_image_free(raw); return p;
+}
+void cap(Pixels& p,int limit) {
+    // Box-filter each halving; never upscale original images.
+    while(p.w>limit || p.h>limit) {
+        int w=std::max(1,p.w/2), h=std::max(1,p.h/2);
+        std::vector<unsigned char> out(size_t(w)*h*4);
+        for(int y=0;y<h;++y) for(int x=0;x<w;++x) for(int c=0;c<4;++c) {
+            unsigned total=0,n=0;
+            for(int dy=0;dy<2;++dy) for(int dx=0;dx<2;++dx) {
+                int sx=std::min(p.w-1,2*x+dx),sy=std::min(p.h-1,2*y+dy);
+                total+=p.rgba[(size_t(sy)*p.w+sx)*4+c]; ++n;
+            }
+            out[(size_t(y)*w+x)*4+c]=total/n;
+        }
+        p.w=w;p.h=h;p.rgba.swap(out);
+    }
+}
+GLuint upload(const Pixels& p,int channel=-1) {
+    GLuint id=0; glGenTextures(1,&id); glBindTexture(GL_TEXTURE_2D,id);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+    if(channel<0) glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,p.w,p.h,0,GL_RGBA,GL_UNSIGNED_BYTE,p.rgba.data());
+    else {
+        std::vector<unsigned char> mono(size_t(p.w)*p.h);
+        for(size_t i=0;i<mono.size();++i) mono[i]=p.rgba[i*4+channel];
+        glTexImage2D(GL_TEXTURE_2D,0,GL_R8,p.w,p.h,0,GL_RED,GL_UNSIGNED_BYTE,mono.data());
+    }
+    glGenerateMipmap(GL_TEXTURE_2D); glPixelStorei(GL_UNPACK_ALIGNMENT,4); return id;
+}
+Pixels solid(unsigned char r,unsigned char g,unsigned char b,unsigned char a=255) { return {1,1,{r,g,b,a}}; }
+
+class Model {
+public:
+    std::vector<Mesh> meshes;
+    std::vector<Surface> surfaces;
+    std::vector<MaterialMaps> maps;
+    std::map<std::string,GLuint> textures;
+    glm::vec3 low{std::numeric_limits<float>::max()}, high{-std::numeric_limits<float>::max()};
+    ~Model() { for(auto& m:meshes){glDeleteVertexArrays(1,&m.vao);glDeleteBuffers(1,&m.vbo);glDeleteBuffers(1,&m.ebo);} for(auto& t:textures) glDeleteTextures(1,&t.second); }
+    GLuint mapTexture(const aiScene* scene,const aiMaterial* mat,const fs::path& base,
+                      std::initializer_list<aiTextureType> types,Pixels fallback,int channel,int limit,bool opaque=false) {
+        aiString name; unsigned uv=0; bool found=false;
+        for(auto type:types) if(mat->GetTexture(type,0,&name,nullptr,&uv)==AI_SUCCESS && uv==0){found=true;break;}
+        std::string key=found?std::string(name.C_Str()):std::string("constant:")+std::to_string(fallback.rgba[0])+":"+std::to_string(fallback.rgba[1])+":"+std::to_string(fallback.rgba[2]);
+        key+=":"+std::to_string(channel)+":"+std::to_string(opaque);
+        auto it=textures.find(key); if(it!=textures.end()) return it->second;
+        Pixels p=std::move(fallback);
+        if(found) { try {p=decode(scene,base,name);} catch(const std::exception& e){if(channel<0 && (opaque || fallback.rgba[0]==255)) throw; std::cerr<<e.what()<<"; using fallback map\n";} }
+        if(opaque) for(size_t i=3;i<p.rgba.size();i+=4) p.rgba[i]=255;
+        cap(p,limit); GLuint id=upload(p,channel);textures.emplace(key,id);return id;
+    }
+    void load(const fs::path& path,int limit) {
+        Assimp::Importer importer;
+        const aiScene* scene=importer.ReadFile(path.string(),aiProcess_Triangulate|aiProcess_JoinIdenticalVertices|aiProcess_PreTransformVertices|aiProcess_ValidateDataStructure);
+        if(!scene || !scene->mNumMeshes) throw std::runtime_error(importer.GetErrorString());
+        surfaces.resize(scene->mNumMaterials);
+        std::set<unsigned> used; for(unsigned i=0;i<scene->mNumMeshes;++i)used.insert(scene->mMeshes[i]->mMaterialIndex);
+        for(unsigned i:used) {
+            const aiMaterial* mat=scene->mMaterials[i]; auto& s=surfaces[i];
+            aiString mode; mat->Get("$mat.gltf.alphaMode",0,0,mode);
+            s.cutout=std::string(mode.C_Str())=="MASK"||std::string(mode.C_Str())=="BLEND";
+            aiColor4D color(1,1,1,1); if(mat->Get(AI_MATKEY_BASE_COLOR,color)!=AI_SUCCESS)mat->Get(AI_MATKEY_COLOR_DIFFUSE,color);
+            s.tint=glm::pow(glm::max(glm::vec3(color.r,color.g,color.b),glm::vec3(0)),glm::vec3(1.0f/2.2f));
+            float rough=.8f;mat->Get(AI_MATKEY_ROUGHNESS_FACTOR,rough);
+            auto value=static_cast<unsigned char>(255*std::clamp(rough,0.f,1.f));
+            s.maps.diffuse=mapTexture(scene,mat,path.parent_path(),{aiTextureType_BASE_COLOR,aiTextureType_DIFFUSE},solid(255,255,255),-1,limit,!s.cutout);
+            s.maps.normal=mapTexture(scene,mat,path.parent_path(),{aiTextureType_NORMALS},solid(128,128,255),-1,limit);
+            s.maps.roughness=mapTexture(scene,mat,path.parent_path(),{aiTextureType_DIFFUSE_ROUGHNESS,aiTextureType_UNKNOWN},solid(value,value,value),1,limit);
+            maps.push_back(s.maps);
+        }
+        size_t triangles=0;
+        for(unsigned i=0;i<scene->mNumMeshes;++i) {
+            const aiMesh* m=scene->mMeshes[i]; std::vector<float> v; std::vector<unsigned> indices;
+            v.reserve(size_t(m->mNumVertices)*5);
+            for(unsigned j=0;j<m->mNumVertices;++j){const auto& p=m->mVertices[j]; glm::vec3 q(p.x,p.y,p.z);low=glm::min(low,q);high=glm::max(high,q);aiVector3D uv=m->HasTextureCoords(0)?m->mTextureCoords[0][j]:aiVector3D();v.insert(v.end(),{p.x,p.y,p.z,uv.x,uv.y});}
+            for(unsigned j=0;j<m->mNumFaces;++j)if(m->mFaces[j].mNumIndices==3)for(unsigned k=0;k<3;++k)indices.push_back(m->mFaces[j].mIndices[k]);
+            if(indices.empty())continue;
+            Mesh gpu;gpu.count=static_cast<GLsizei>(indices.size());gpu.material=m->mMaterialIndex;
+            glGenVertexArrays(1,&gpu.vao);glGenBuffers(1,&gpu.vbo);glGenBuffers(1,&gpu.ebo);
+            glBindVertexArray(gpu.vao);glBindBuffer(GL_ARRAY_BUFFER,gpu.vbo);glBufferData(GL_ARRAY_BUFFER,v.size()*sizeof(float),v.data(),GL_STATIC_DRAW);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,gpu.ebo);glBufferData(GL_ELEMENT_ARRAY_BUFFER,indices.size()*sizeof(unsigned),indices.data(),GL_STATIC_DRAW);
+            glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,5*sizeof(float),nullptr);glEnableVertexAttribArray(0);
+            glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,5*sizeof(float),reinterpret_cast<void*>(3*sizeof(float)));glEnableVertexAttribArray(1);glBindVertexArray(0);
+            meshes.push_back(gpu);triangles+=indices.size()/3;
+        }
+        if(meshes.empty()||!std::isfinite(high.y-low.y)||high.y-low.y<1e-5f)throw std::runtime_error("No usable model geometry");
+        std::cout<<"World model: "<<path.string()<<" | "<<triangles<<" triangles | bounds "<<(high.x-low.x)<<", "<<(high.y-low.y)<<", "<<(high.z-low.z)<<'\n';
+    }
+    glm::mat4 transform(glm::vec3 pos,float yaw,glm::vec3 target)const {
+        glm::vec3 extent=glm::max(high-low,glm::vec3(.0001f)); glm::vec3 ratios=target/extent;
+        float scale=std::min({ratios.x,ratios.y,ratios.z});
+        glm::vec3 center((low.x+high.x)*.5f,low.y,(low.z+high.z)*.5f);
+        auto mat=glm::translate(glm::mat4(1),pos);mat=glm::rotate(mat,glm::radians(yaw),glm::vec3(0,1,0));mat=glm::scale(mat,glm::vec3(scale));return glm::translate(mat,-center);
+    }
+    void render(GLuint shader,const glm::mat4& matrix,bool depth)const {
+        glUniformMatrix4fv(glGetUniformLocation(shader,"model"),1,GL_FALSE,glm::value_ptr(matrix));
+        for(const auto& m:meshes){const auto& s=surfaces[m.material];
+            if(depth){glUniform1i(glGetUniformLocation(shader,"alphaCutout"),s.cutout);glUniform1i(glGetUniformLocation(shader,"shadowAlphaTexture"),0);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,s.maps.diffuse);}
+            else {glUniform3fv(glGetUniformLocation(shader,"tint"),1,glm::value_ptr(s.tint));
+                // One material per call avoids ambiguity for shared diffuse IDs.
+                bindMaterialMaps(shader,s.maps.diffuse,std::vector<MaterialMaps>{s.maps});}
+            glBindVertexArray(m.vao);glDrawElements(GL_TRIANGLES,m.count,GL_UNSIGNED_INT,nullptr);
+        }
+        glBindVertexArray(0);if(depth)glUniform1i(glGetUniformLocation(shader,"alphaCutout"),0);
+    }
+};
+struct Placement { std::string key; glm::vec3 pos; float yaw; glm::vec3 target; };
+}
+
+struct WorldModels::Impl {
+    std::map<std::string,std::unique_ptr<Model>> models;
+    std::vector<Placement> placements;
+};
+bool importedWorldHas(const std::string& key){return active.count(key)!=0;}
+bool WorldModels::has(const std::string& key)const{return importedWorldHas(key);}
+WorldModels::WorldModels():impl(std::make_unique<Impl>()) {
+    active.clear();
+    for(const char* key:{"house_ww2","house_old","church","fountain","rubble","crate","barrels"}){
+        fs::path dir=fs::path("assets/models/world")/key;
+        std::ifstream in(dir/"model.path");std::string relative;std::getline(in,relative);
+        if(relative.empty())continue;
+        try {auto model=std::make_unique<Model>(); model->load(dir/relative,4096);impl->models.emplace(key,std::move(model));active.insert(key);}
+        catch(const std::exception& e){std::cerr<<"World model skipped ("<<key<<"): "<<e.what()<<'\n';}
+    }
+    auto add=[&](std::string key,glm::vec3 p,float yaw,glm::vec3 size){if(has(key))impl->placements.push_back({key,p,yaw,size});};
+    if(has("house_ww2")||has("house_old")) {
+        active.insert("houses");
+        for(int side:{-1,1})for(int i=0;i<3;++i){std::string key=((i+(side>0))%2)?"house_old":"house_ww2";if(!has(key))key=has("house_ww2")?"house_ww2":"house_old";add(key,{12.f*side,0.f,-10.f+10.f*i},side<0?90.f:-90.f,{7.5f,8.0f,6.5f});}
+    }
+    add("church",{0,0,-15},0,{8.2f,13.f,7.8f});
+    add("fountain",{0,0,0},0,{4.7f,3.1f,4.7f});
+    // Crates are placed in small groups, rather than intersecting old boxes.
+    for(auto p:std::vector<glm::vec3>{{-7.8f,0,8},{-6.6f,0,8},{7.5f,0,-6.5f},{6.2f,0,-6.5f},{-4.8f,0,-13},{-6,0,-13},{7.4f,0,9.5f},{6.3f,0,9.5f}})add("crate",p,12.f,{1.1f,1.05f,1.05f});
+    // The Poly Haven model is a collection, not one individual barrel.
+    add("barrels",{-7,0,-3},15,{2.2f,1.3f,1.7f});add("barrels",{7,0,2.7f},-25,{2.2f,1.3f,1.7f});add("barrels",{-7.3f,0,12},80,{2.2f,1.3f,1.7f});add("barrels",{5.2f,0,-12},-50,{2.2f,1.3f,1.7f});
+    add("rubble",{-9,0,-5},25,{2.6f,0.8f,2.0f});add("rubble",{8.5f,0,6},125,{2.1f,0.8f,1.8f});
+    std::cout<<"Imported environment placements: "<<impl->placements.size()<<'\n';
+}
+WorldModels::~WorldModels()=default;
+void WorldModels::draw(unsigned int shaderID)const {if(!impl)return;for(const auto& p:impl->placements){const auto& m=*impl->models.at(p.key);m.render(shaderID,m.transform(p.pos,p.yaw,p.target),false);}}
+void WorldModels::drawDepth(unsigned int shaderID)const {if(!impl)return;for(const auto& p:impl->placements){const auto& m=*impl->models.at(p.key);m.render(shaderID,m.transform(p.pos,p.yaw,p.target),true);}}
+void WorldModels::destroy(){impl.reset();active.clear();}
