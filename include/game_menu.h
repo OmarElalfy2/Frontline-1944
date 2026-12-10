@@ -13,6 +13,7 @@ public:
     int enemyCount=3;
     float volume=.65f;
     bool debug=false;
+    int graphicsQuality=1;   // 0 LOW, 1 HIGH, 2 ULTRA (see graphics_settings.h)
     void attach(GLFWwindow* window);
     MenuCommand input(GLFWwindow* window,const FieldHud& hud);
     void draw(FieldHud& hud) const;

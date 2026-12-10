@@ -47,3 +47,49 @@ bark: https://polyhaven.com/a/bark_brown_01 (CC0)
 The existing LowpolySoldier FBX and texture are from **Rigged Lowpoly WW2 Soldier** by **nisu**, released under CC0. The game skins the body and helmet, poses the original skeleton, and uses its forearms and hands for the first-person rifle. The source has no animation clips. [Asset and license](https://opengameart.org/content/rigged-lowpoly-ww2-soldier)
 
 The third-person rifle silhouette, procedural rig motions, HUD lettering and synthesized sound effects were created for this project.
+
+## HD Remaster assets (added in the final release)
+
+### PBR texture sets — Poly Haven, CC0 1.0 (no attribution required)
+
+Downloaded through the official Poly Haven API by `asset_pipeline/fetch_materials.py`
+(albedo, OpenGL normal, packed AO/roughness/metal "ARM" maps). Unmodified; stored in
+`assets/textures/hd/<name>/`.
+
+| Game name | Poly Haven asset | Resolution | Used for |
+|---|---|---|---|
+| cobblestone | https://polyhaven.com/a/cobblestone_pavement | 4K | square and streets (terrain layer 0) |
+| dirt | https://polyhaven.com/a/dirt_aerial_02 | 2K | packed-earth terrain layer |
+| grass_rock | https://polyhaven.com/a/aerial_grass_rock | 2K | outskirts terrain layer, grass |
+| brick_gravel | https://polyhaven.com/a/brick_gravel | 2K | rubble/gravel terrain layer |
+| stone_wall | https://polyhaven.com/a/old_stone_wall_02 | 2K | perimeter walls, stone props |
+| plaster_damaged | https://polyhaven.com/a/damaged_plaster | 2K | plaster surfaces |
+| roof_tiles | https://polyhaven.com/a/roof_tiles_14 | 2K | procedural roofs |
+| planks | https://polyhaven.com/a/weathered_planks | 2K | wooden props |
+| plaster_brick, broken_wall, mud, rust | rough_plaster_brick_02, broken_wall, brown_mud_leaves_01, rusty_metal_02 | 2K | downloaded for future use (not referenced yet) |
+
+### Photogrammetry models — Sketchfab, CC BY 4.0 (attribution required)
+
+Processed with Blender 5.2 by `asset_pipeline/optimize_model.py` (transforms applied,
+collapse-decimated, grounded and centred, textures limited to 2048 px, re-exported as GLB).
+Originals are kept unmodified in `~/Downloads/Frontline-HD-Assets/manual/`.
+
+| Game key | Title — author | Source | Modification |
+|---|---|---|---|
+| villa_ruin | Unfinished villa ruin — axonite | https://sketchfab.com/3d-models/unfinished-villa-ruin-cf29e727c57c4a8eb8e033a584a34df6 | 659,352 → 89,994 triangles |
+| forest_ruin | Forest house ruin — matousekfoto | https://sketchfab.com/3d-models/forest-house-ruin-d19549af2c6c45638cedaa70f805414b | 990,000 → 69,994 triangles |
+| rubble_photo | Rubble Pile - Photoscan (Optimized) — GameDev Nick | https://sketchfab.com/3d-models/rubble-pile-photoscan-optimized-5986d1487d9443b883d67b121c2c903c | 60,545 → 24,998 triangles |
+
+License text: https://creativecommons.org/licenses/by/4.0/ — the license version for the
+earlier Sketchfab models above (French House WW2, Old French house, Church, Fountain, Dirty
+stones pile) was confirmed from the GLB metadata as CC BY 4.0.
+
+### HDR sky
+The existing `assets/skybox/sky.hdr` is unchanged. The sun direction is now detected from it
+automatically. Two extra CC0 Poly Haven HDRIs (wasteland_clouds_puresky, cloud_layers) were
+downloaded and can be tried with `--sky <file>`; they are not used by default.
+
+### Created for this project
+Particle shapes (smoke, fire, embers, dust, sparks), the muzzle-flash star-burst, terrain
+blending, procedural wood/steel rifle shading and the woven fabric detail are generated in
+shaders; no external images are used for them.

@@ -39,6 +39,7 @@ private:
         int first;
         int count;
         bool castsShadow;
+        bool terrain = false;
     };
 
     std::vector<Part> parts;

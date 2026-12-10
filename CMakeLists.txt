@@ -39,6 +39,9 @@ add_executable(frontline_1944
     src/scenery.cpp
     src/maple_model.cpp
     src/world_models.cpp
+    src/post_process.cpp
+    src/particles.cpp
+    src/screenshot_tour.cpp
 )
 
 find_path(MINIAUDIO_INCLUDE_DIR miniaudio.h REQUIRED)

@@ -26,6 +26,11 @@
 #include "world_models.h"
 #include "collision.h"
 #include "world_scale.h"
+#include "graphics_settings.h"
+#include "post_process.h"
+#include "particles.h"
+#include "scene_lighting.h"
+#include "screenshot_tour.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -37,8 +42,6 @@
 const int WIDTH = 1280;
 const int HEIGHT = 720;
 
-const unsigned int SHADOW_WIDTH = 4096;
-const unsigned int SHADOW_HEIGHT = 4096;
 
 struct HousePlacement
 {
@@ -76,6 +79,29 @@ std::string resolveTexturePath(const std::string& base)
     throw std::runtime_error(
         "Texture file not found for base path: " + base
     );
+}
+
+// HD remaster: Poly Haven PBR sets live in assets/textures/hd/<name>/ as
+// albedo.jpg, normal.jpg (OpenGL convention) and arm.jpg (AO/Rough/Metal).
+// If a set is missing the original texture is used, so the game still runs.
+MaterialMaps loadMaterial(const std::string& name);
+
+MaterialMaps loadHDMaterial(const std::string& hdName, const std::string& fallback)
+{
+    const std::string base = "assets/textures/hd/" + hdName + "/";
+    std::ifstream probe(base + "arm.jpg");
+    if (!probe.good())
+    {
+        std::cout << "HD material missing (" << hdName << "), using " << fallback << '\n';
+        return loadMaterial(fallback);
+    }
+    MaterialMaps maps{
+        loadTexture((base + "albedo.jpg").c_str()),
+        loadTexture((base + "normal.jpg").c_str()),
+        loadTexture((base + "arm.jpg").c_str())
+    };
+    maps.packedARM = true;
+    return maps;
 }
 
 MaterialMaps loadMaterial(const std::string& name)
@@ -158,16 +184,38 @@ glm::mat4 getHouseModel(
 int main(int argc,char** argv)
 {
     int enemyCount=3;
-    bool startHost=argc==2 && std::string(argv[1])=="--host";
-    bool startJoin=argc==3 && std::string(argv[1])=="--join";
-    std::string joinAddress=startJoin?argv[2]:"127.0.0.1";
-    if(argc==3 && std::string(argv[1])=="--enemies"){
-        const std::string value=argv[2];
-        auto result=std::from_chars(value.data(),value.data()+value.size(),enemyCount);
-        if(result.ec!=std::errc() || result.ptr!=value.data()+value.size() || enemyCount<1 || enemyCount>8){
-            std::cerr<<"Use --enemies followed by a count from 1 to 8.\n";return 1;
+    bool startHost=false,startJoin=false;
+    std::string joinAddress="127.0.0.1";
+    // HD remaster options: --quality low|high|ultra, --sky file.hdr,
+    // --screenshots folder (automatic camera tour that saves PNG files).
+    GraphicsSettings graphics;
+    std::string skyPath="assets/skybox/sky.hdr";
+    std::string screenshotFolder;
+    for(int i=1;i<argc;++i){
+        const std::string option=argv[i];
+        const bool hasValue=i+1<argc;
+        if(option=="--host")startHost=true;
+        else if(option=="--join" && hasValue){startJoin=true;joinAddress=argv[++i];}
+        else if(option=="--enemies" && hasValue){
+            const std::string value=argv[++i];
+            auto result=std::from_chars(value.data(),value.data()+value.size(),enemyCount);
+            if(result.ec!=std::errc() || result.ptr!=value.data()+value.size() || enemyCount<1 || enemyCount>8){
+                std::cerr<<"Use --enemies followed by a count from 1 to 8.\n";return 1;
+            }
         }
+        else if(option=="--quality" && hasValue){
+            const std::string value=argv[++i];
+            if(value=="low")graphics.quality=GraphicsQuality::Low;
+            else if(value=="high")graphics.quality=GraphicsQuality::High;
+            else if(value=="ultra")graphics.quality=GraphicsQuality::Ultra;
+            else {std::cerr<<"Use --quality low, high or ultra.\n";return 1;}
+        }
+        else if(option=="--sky" && hasValue)skyPath=argv[++i];
+        else if(option=="--screenshots" && hasValue)screenshotFolder=argv[++i];
+        else {std::cerr<<"Unknown option: "<<option<<"\n";return 1;}
     }
+    if(startHost && startJoin){std::cerr<<"Choose either --host or --join.\n";return 1;}
+    const bool tourMode=!screenshotFolder.empty();
     // =========================================
     // GLFW AND OPENGL INITIALIZATION
     // =========================================
@@ -194,7 +242,7 @@ int main(int argc,char** argv)
     glfwWindowHint(GLFW_SAMPLES, 4);
 
     GLFWwindow* window = glfwCreateWindow(
-        WIDTH, HEIGHT,
+        tourMode ? 1600 : WIDTH, tourMode ? 900 : HEIGHT,
         "Frontline 1944",
         nullptr, nullptr
     );
@@ -245,6 +293,21 @@ int main(int argc,char** argv)
     try
     {
         // =====================================
+        // LOADING SCREEN (shown while HD assets load)
+        // =====================================
+        {
+            FieldHud loading;
+            loading.begin(width, height);
+            loading.rect(0, 0, loading.width, loading.height, glm::vec4(.035f, .045f, .038f, 1));
+            loading.rect(loading.width * .5f - 120, loading.height * .5f - 52, 240, 3, glm::vec4(.88f, .72f, .43f, 1));
+            loading.centered(loading.height * .5f - 38, "FRONTLINE 1944", 4.0f, glm::vec4(.96f, .93f, .82f, 1));
+            loading.centered(loading.height * .5f + 12, "HD REMASTERED", 1.7f, glm::vec4(.88f, .72f, .43f, 1));
+            loading.centered(loading.height * .5f + 60, "LOADING HIGH-DEFINITION ASSETS...", 1.3f, glm::vec4(.75f, .74f, .66f, 1));
+            loading.flush();
+            glfwSwapBuffers(window);
+        }
+
+        // =====================================
         // SHADERS
         // =====================================
 
@@ -267,23 +330,31 @@ int main(int argc,char** argv)
         // MATERIALS
         // =====================================
 
+        // HD PBR materials (fall back to the original textures if absent).
         MaterialMaps groundMaterial =
-            loadMaterial("ground");
+            loadHDMaterial("cobblestone", "ground");
 
         MaterialMaps wallMaterial =
-            loadMaterial("wall");
+            loadHDMaterial("stone_wall", "wall");
 
         MaterialMaps roofMaterial =
-            loadMaterial("roof");
+            loadHDMaterial("roof_tiles", "roof");
 
         MaterialMaps plasterMaterial =
-            loadMaterial("plaster");
+            loadHDMaterial("plaster_damaged", "plaster");
 
         MaterialMaps woodMaterial =
-            loadMaterial("wood");
+            loadHDMaterial("planks", "wood");
 
         MaterialMaps grassMaterial =
-            loadMaterial("grass");
+            loadHDMaterial("grass_rock", "grass");
+
+        // Extra terrain layers blended by shaders/basic.frag.
+        MaterialMaps dirtMaterial =
+            loadHDMaterial("dirt", "ground");
+
+        MaterialMaps gravelMaterial =
+            loadHDMaterial("brick_gravel", "ground");
 
         MaterialMaps barkMaterial =
             loadMaterial("maple_bark");
@@ -299,15 +370,18 @@ int main(int argc,char** argv)
             woodMaterial,
             grassMaterial,
             barkMaterial,
-            leafMaterial
+            leafMaterial,
+            dirtMaterial,
+            gravelMaterial
         };
 
         // =====================================
         // HDR SKY
         // =====================================
 
+        float detectedSun[3] = {-0.6f, 0.9f, 0.4f};
         unsigned int skyTexture =
-            loadHDRTexture("assets/skybox/sky.hdr");
+            loadHDRTexture(skyPath.c_str(), detectedSun);
 
         unsigned int skyVAO;
 
@@ -316,7 +390,6 @@ int main(int argc,char** argv)
         skyShader.use();
 
         setInt(skyShader.ID, "skyTexture", 0);
-        setFloat(skyShader.ID, "exposure", 1.0f);
 
         // =====================================
         // ENVIRONMENT GEOMETRY
@@ -401,108 +474,75 @@ int main(int argc,char** argv)
             glm::mat4(1.0f);
 
         // =====================================
-        // SHADOW FRAMEBUFFER
+        // SHADOW MAPS
+        // Two depth textures of the same size:
+        //  - static:  the village, rendered once (it never moves)
+        //  - dynamic: a per-frame copy of the static map plus the animated
+        //             soldiers, so characters cast moving shadows without
+        //             re-rendering every building each frame.
         // =====================================
 
-        unsigned int shadowFBO;
-        unsigned int depthMap;
-
-        glGenFramebuffers(1, &shadowFBO);
-        glGenTextures(1, &depthMap);
-
-        glBindTexture(GL_TEXTURE_2D, depthMap);
-
-        glTexImage2D(
-            GL_TEXTURE_2D,
-            0,
-            GL_DEPTH_COMPONENT24,
-            SHADOW_WIDTH,
-            SHADOW_HEIGHT,
-            0,
-            GL_DEPTH_COMPONENT,
-            GL_FLOAT,
-            nullptr
-        );
-
-        glTexParameteri(
-            GL_TEXTURE_2D,
-            GL_TEXTURE_MIN_FILTER,
-            GL_NEAREST
-        );
-
-        glTexParameteri(
-            GL_TEXTURE_2D,
-            GL_TEXTURE_MAG_FILTER,
-            GL_NEAREST
-        );
-
-        glTexParameteri(
-            GL_TEXTURE_2D,
-            GL_TEXTURE_WRAP_S,
-            GL_CLAMP_TO_BORDER
-        );
-
-        glTexParameteri(
-            GL_TEXTURE_2D,
-            GL_TEXTURE_WRAP_T,
-            GL_CLAMP_TO_BORDER
-        );
-
-        glTexParameteri(
-            GL_TEXTURE_2D,
-            GL_TEXTURE_COMPARE_MODE,
-            GL_NONE
-        );
-
-        float borderColor[] = {1, 1, 1, 1};
-
-        glTexParameterfv(
-            GL_TEXTURE_2D,
-            GL_TEXTURE_BORDER_COLOR,
-            borderColor
-        );
-
-        glBindFramebuffer(
-            GL_FRAMEBUFFER, shadowFBO
-        );
-
-        glFramebufferTexture2D(
-            GL_FRAMEBUFFER,
-            GL_DEPTH_ATTACHMENT,
-            GL_TEXTURE_2D,
-            depthMap, 0
-        );
-
-        glDrawBuffer(GL_NONE);
-        glReadBuffer(GL_NONE);
-
-        if (glCheckFramebufferStatus(
-                GL_FRAMEBUFFER)
-            != GL_FRAMEBUFFER_COMPLETE)
+        auto createShadowMap = [](int size, unsigned int& fbo, unsigned int& texture)
         {
-            throw std::runtime_error(
-                "Shadow framebuffer is incomplete"
-            );
-        }
+            glGenFramebuffers(1, &fbo);
+            glGenTextures(1, &texture);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size, 0,
+                         GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+            // LINEAR + COMPARE mode = free 2x2 hardware percentage-closer filtering.
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+            float borderColor[] = {1, 1, 1, 1};
+            glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderColor);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, texture, 0);
+            glDrawBuffer(GL_NONE);
+            glReadBuffer(GL_NONE);
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+                throw std::runtime_error("Shadow framebuffer incomplete");
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        };
 
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glBindTexture(GL_TEXTURE_2D, 0);
+        int shadowSize = graphics.shadowMapSize();
+        unsigned int shadowFBO = 0, depthMap = 0;
+        unsigned int dynamicShadowFBO = 0, dynamicDepthMap = 0;
+        createShadowMap(shadowSize, shadowFBO, depthMap);
+        createShadowMap(shadowSize, dynamicShadowFBO, dynamicDepthMap);
 
         // =====================================
         // SUNLIGHT
         // =====================================
 
+        // The sun direction comes from the brightest point of the HDR sky,
+        // so shadows point away from the sun the player can see. The
+        // elevation is limited to 30-62 degrees to keep shadows readable.
         glm::vec3 sunDirection = glm::normalize(
-            glm::vec3(-0.6f, 0.9f, 0.4f)
+            glm::vec3(detectedSun[0], detectedSun[1], detectedSun[2])
         );
+        {
+            glm::vec2 horizontal(sunDirection.x, sunDirection.z);
+            if (glm::length(horizontal) < 0.01f) horizontal = glm::vec2(-0.6f, 0.4f);
+            horizontal = glm::normalize(horizontal);
+            float elevation = std::clamp(std::asin(sunDirection.y), glm::radians(30.0f), glm::radians(62.0f));
+            sunDirection = glm::vec3(horizontal.x * std::cos(elevation), std::sin(elevation),
+                                     horizontal.y * std::cos(elevation));
+        }
 
+        // Warm late-morning sunlight (linear HDR units).
         glm::vec3 sunColor(
-            1.0f, 0.94f, 0.82f
+            1.0f, 0.90f, 0.76f
         );
 
-        float sunStrength = 0.9f;
-        float ambientStrength = 0.45f;
+        float sunStrength = 2.6f;
+        float ambientStrength = 1.0f;
         float normalStrength = 1.0f;
+        float skyIntensity = 0.9f;
+        float exposure = 1.0f;
 
         glm::mat4 lightProjection =
             glm::ortho(-44.0f, 44.0f, -44.0f, 44.0f,
@@ -529,6 +569,35 @@ int main(int argc,char** argv)
         // Share the existing HDR sky texture
         // with the atmospheric fog shader.
         setInt(shader.ID, "fogSkyTexture", 4);
+
+        // Terrain layers 1-3 live on texture units 5-13 (layer 0 = units 0-2).
+        const char* terrainSamplers[] = {
+            "dirtAlbedo", "dirtNormal", "dirtARM",
+            "grassAlbedo", "grassNormal", "grassARM",
+            "gravelAlbedo", "gravelNormal", "gravelARM"
+        };
+        const MaterialMaps terrainLayers[] = {dirtMaterial, grassMaterial, gravelMaterial};
+        for (int i = 0; i < 9; ++i)
+            setInt(shader.ID, terrainSamplers[i], 5 + i);
+        auto bindTerrainLayers = [&]()
+        {
+            for (int layer = 0; layer < 3; ++layer)
+            {
+                const unsigned int maps[] = {terrainLayers[layer].diffuse,
+                                             terrainLayers[layer].normal,
+                                             terrainLayers[layer].roughness};
+                for (int i = 0; i < 3; ++i)
+                {
+                    glActiveTexture(GL_TEXTURE5 + layer * 3 + i);
+                    glBindTexture(GL_TEXTURE_2D, maps[i]);
+                }
+            }
+            glActiveTexture(GL_TEXTURE0);
+        };
+        setFloat(shader.ID, "skyIntensity", skyIntensity);
+        setFloat(shader.ID, "worldScale", WORLD_SCALE);
+        setInt(shader.ID, "surfaceType", 0);
+        setInt(shader.ID, "pointLightCount", 0);
 
         glActiveTexture(GL_TEXTURE4);
         glBindTexture(GL_TEXTURE_2D, skyTexture);
@@ -560,88 +629,92 @@ int main(int argc,char** argv)
         );
 
         // =====================================
-        // STATIC SHADOW PASS
+        // STATIC SHADOW PASS (baked once, and again if the preset changes)
         // =====================================
 
-        glViewport(
-            0, 0,
-            SHADOW_WIDTH, SHADOW_HEIGHT
-        );
-
-        glBindFramebuffer(
-            GL_FRAMEBUFFER, shadowFBO
-        );
-
-        glClear(GL_DEPTH_BUFFER_BIT);
-
-        glEnable(GL_POLYGON_OFFSET_FILL);
-        glPolygonOffset(1.5f, 2.0f);
-
-        shadowShader.use();
-
-        setMatrix(
-            shadowShader.ID,
-            "lightSpaceMatrix",
-            lightSpaceMatrix
-        );
-
-        // House shadows
-        for (const auto& placement : village)
+        auto bakeStaticShadows = [&]()
         {
+            glViewport(
+                0, 0,
+                shadowSize, shadowSize
+            );
+
+            glBindFramebuffer(
+                GL_FRAMEBUFFER, shadowFBO
+            );
+
+            glClear(GL_DEPTH_BUFFER_BIT);
+
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(1.5f, 2.0f);
+
+            shadowShader.use();
+
+            setMatrix(
+                shadowShader.ID,
+                "lightSpaceMatrix",
+                lightSpaceMatrix
+            );
+
+            // House shadows
+            for (const auto& placement : village)
+            {
+                setMatrix(
+                    shadowShader.ID,
+                    "model",
+                    getHouseModel(placement)
+                );
+
+                if (placement.plaster)
+                    plasterHouse.drawDepth();
+                else
+                    stoneHouse.drawDepth();
+            }
+
+            // Church shadow
             setMatrix(
                 shadowShader.ID,
                 "model",
-                getHouseModel(placement)
+                churchModel
             );
 
-            if (placement.plaster)
-                plasterHouse.drawDepth();
-            else
-                stoneHouse.drawDepth();
-        }
+            if (!world.has("church")) church.drawDepth();
 
-        // Church shadow
-        setMatrix(
-            shadowShader.ID,
-            "model",
-            churchModel
-        );
+            // Fountain shadow
+            setMatrix(
+                shadowShader.ID,
+                "model",
+                fountainModel
+            );
 
-        if (!world.has("church")) church.drawDepth();
+            if (!world.has("fountain")) fountain.drawDepth();
 
-        // Fountain shadow
-        setMatrix(
-            shadowShader.ID,
-            "model",
-            fountainModel
-        );
+            // Environmental prop shadows
+            setMatrix(
+                shadowShader.ID,
+                "model",
+                propsModel
+            );
 
-        if (!world.has("fountain")) fountain.drawDepth();
+            props.drawDepth();
 
-        // Environmental prop shadows
-        setMatrix(
-            shadowShader.ID,
-            "model",
-            propsModel
-        );
+            setMatrix(
+                shadowShader.ID,
+                "model",
+                glm::mat4(1.0f)
+            );
 
-        props.drawDepth();
+            scenery.drawDepth(
+                shadowShader.ID,
+                leafMaterial.diffuse
+            );
+            world.drawDepth(shadowShader.ID);
 
-        setMatrix(
-            shadowShader.ID,
-            "model",
-            glm::mat4(1.0f)
-        );
+            glDisable(GL_POLYGON_OFFSET_FILL);
 
-        scenery.drawDepth(
-            shadowShader.ID,
-            leafMaterial.diffuse
-        );
-        world.drawDepth(shadowShader.ID);
-
-        glDisable(GL_POLYGON_OFFSET_FILL);
-
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        };
+        bakeStaticShadows();
 
         // =====================================
         // PLAYER CAMERA
@@ -802,6 +875,42 @@ int main(int argc,char** argv)
         bool previousN = false;
         bool previousH = false;
 
+        // =====================================
+        // HD REMASTER: POST-PROCESSING, PARTICLES, SCREENSHOT TOUR
+        // =====================================
+
+        PostProcess post;
+        ParticleSystem particles;
+        particles.setBudget(graphics.particleBudget());
+        menu.graphicsQuality = static_cast<int>(graphics.quality);
+
+        // Fixed emitter positions (unscaled plan * WORLD_SCALE): identical on
+        // every LAN client, and purely visual (no gameplay effect).
+        auto planPoint = [](float x, float y, float z) { return glm::vec3(x, y, z) * WORLD_SCALE; };
+        // Burning ruin in the destroyed north-east quarter.
+        particles.addEmitter(planPoint(18.6f, 0.05f, -16.4f), ParticleKind::Fire, 26.0f, 0.55f);
+        particles.addEmitter(planPoint(18.6f, 0.3f, -16.4f), ParticleKind::Smoke, 3.2f, 0.7f);
+        particles.addEmitter(planPoint(18.6f, 0.2f, -16.4f), ParticleKind::Ember, 6.0f, 0.5f);
+        // Smouldering debris beside the west street.
+        particles.addEmitter(planPoint(-15.2f, 0.05f, 6.2f), ParticleKind::Fire, 14.0f, 0.35f);
+        particles.addEmitter(planPoint(-15.2f, 0.3f, 6.2f), ParticleKind::Smoke, 1.6f, 0.4f);
+        particles.addEmitter(planPoint(-15.2f, 0.2f, 6.2f), ParticleKind::Ember, 3.0f, 0.3f);
+        // Distant battle smoke on the horizon.
+        particles.addEmitter(planPoint(34.0f, 1.0f, -36.0f), ParticleKind::Smoke, 2.4f, 2.5f);
+        particles.addEmitter(planPoint(-40.0f, 1.5f, 30.0f), ParticleKind::Smoke, 1.8f, 2.5f);
+        if (world.has("willys_jeep"))
+            particles.addEmitter(planPoint(5.0f, 0.6f, -1.0f), ParticleKind::Smoke, 0.8f, 0.4f);
+        // Floating dust motes around the player.
+        particles.addEmitter(camera.position, ParticleKind::Dust, 22.0f, 7.0f);
+
+        ScreenshotTour tour(screenshotFolder);
+        if (tour.active())
+        {
+            glfwSwapInterval(0);   // measure real frame times
+            menu.screen = Screen::Play;
+        }
+
+        std::cout << "Graphics preset: " << graphics.name() << '\n';
         std::cout << "Village initialized\n";
         std::cout << "Houses: 6\n";
         std::cout << "Church initialized\n";
@@ -1024,6 +1133,20 @@ int main(int argc,char** argv)
             if(combatEvent==combat::Weapon::Event::Empty)audio.play(Cue::Empty);
             if (combatEvent == combat::Weapon::Event::Shot)
             {
+                // Visual only: dust and sparks where the bullet meets a wall or
+                // the ground. Damage is still decided by the combat code.
+                {
+                    const float range = 120.0f;
+                    float distance = collision.combatRayDistance(camera.position, camera.front, range);
+                    glm::vec3 normal = -camera.front;
+                    if (camera.front.y < -0.01f)
+                    {
+                        float groundDistance = -camera.position.y / camera.front.y;
+                        if (groundDistance < distance) { distance = groundDistance; normal = glm::vec3(0, 1, 0); }
+                    }
+                    if (distance < range)
+                        particles.impact(camera.position + camera.front * (distance - 0.03f), normal);
+                }
                 if(!multiplayer && combat::shootNearest(enemies,collision,camera.position,camera.front)){
                     hitMarker=.18f;
                     kills=0;
@@ -1112,16 +1235,44 @@ int main(int argc,char** argv)
             // PREPARE FRAME
             // =================================
 
-            glViewport(0, 0, width, height);
+            // Graphics preset changed in the settings menu?
+            if (menu.graphicsQuality != static_cast<int>(graphics.quality))
+            {
+                graphics.quality = static_cast<GraphicsQuality>(menu.graphicsQuality);
+                if (graphics.shadowMapSize() != shadowSize)
+                {
+                    glDeleteFramebuffers(1, &shadowFBO); glDeleteTextures(1, &depthMap);
+                    glDeleteFramebuffers(1, &dynamicShadowFBO); glDeleteTextures(1, &dynamicDepthMap);
+                    shadowSize = graphics.shadowMapSize();
+                    createShadowMap(shadowSize, shadowFBO, depthMap);
+                    createShadowMap(shadowSize, dynamicShadowFBO, dynamicDepthMap);
+                    bakeStaticShadows();
+                }
+                particles.setBudget(graphics.particleBudget());
+                std::cout << "Graphics preset: " << graphics.name() << '\n';
+            }
 
-            glClearColor(
-                0.48f, 0.65f, 0.82f, 1.0f
-            );
-
-            glClear(
-                GL_COLOR_BUFFER_BIT |
-                GL_DEPTH_BUFFER_BIT
-            );
+            // Automatic screenshot tour: place the camera at the next viewpoint.
+            if (tour.active())
+            {
+                const TourShot& shot = tour.current();
+                menu.screen = shot.menu ? Screen::Main : Screen::Play;
+                camera.position = glm::vec3(shot.position.x * WORLD_SCALE, shot.position.y,
+                                            shot.position.z * WORLD_SCALE);
+                camera.resetLook(shot.yaw, shot.pitch);
+                if (shot.lookAtEnemy && !enemies.empty())
+                {
+                    // Stand 4.5 m from the first enemy, looking at its chest.
+                    glm::vec3 target = enemies[0].center;
+                    glm::vec3 away = glm::normalize(glm::vec3(0.6f, 0.0f, 1.0f));
+                    camera.position = target + away * 4.5f;
+                    camera.position.y = target.y + 0.75f;
+                    glm::vec3 look = glm::normalize(target - camera.position);
+                    camera.resetLook(glm::degrees(std::atan2(look.z, look.x)), glm::degrees(std::asin(look.y)));
+                }
+                playerLife = {};
+                spawnProtection = 5.0f;
+            }
 
             glm::mat4 view =
                 camera.getViewMatrix();
@@ -1132,6 +1283,77 @@ int main(int argc,char** argv)
                     static_cast<float>(width) / height,
                     0.1f, (150.0f * WORLD_SCALE)
                 );
+
+            // Light matrix for objects drawn directly in scaled world space
+            // (soldiers, particles): the village matrix works in unscaled units.
+            const glm::mat4 worldLightMatrix =
+                scaleWorldUniform("lightSpaceMatrix", lightSpaceMatrix);
+
+            // Shared lighting for the soldier and weapon renderers.
+            SceneLighting& lighting = sceneLighting();
+            lighting.sunDirection = sunDirection;
+            lighting.sunColor = sunColor;
+            lighting.sunStrength = sunStrength;
+            lighting.ambientStrength = ambientStrength;
+            lighting.skyIntensity = skyIntensity;
+            lighting.exposure = exposure;
+            lighting.cameraPosition = camera.position;
+            lighting.view = view;
+            lighting.lightSpaceMatrix = worldLightMatrix;
+            lighting.shadowsEnabled = shadowsEnabled;
+            lighting.skyTexture = skyTexture;
+
+            const bool showEnemies = !multiplayer && menu.screen!=Screen::Main && menu.screen!=Screen::Join;
+            auto drawCharacters = [&](const glm::mat4& viewProjection)
+            {
+                if(showEnemies)for(const auto& enemy:enemies)
+                    combatDisplay.drawEnemy(viewProjection,enemy.center,enemy.target,enemy.yaw,enemy.pose);
+                if(lan.connected()){
+                    const auto& other=lan.remote();
+                    float height=other.eyeHeight+.1f;
+                    glm::vec3 center=lan.remoteEye+glm::vec3(0,height*.5f-other.eyeHeight,0);
+                    combat::Target body;body.health=other.life.health;
+                    combatDisplay.drawEnemy(viewProjection,center,body,glm::radians(90.f-lan.remoteYaw),remotePose,height);
+                }
+            };
+
+            // =================================
+            // DYNAMIC SHADOWS
+            // Copy the baked village shadow map, then add the animated
+            // soldiers. Their skinned vertices go through the same shader,
+            // so the shadow matches the current animation frame.
+            // =================================
+
+            unsigned int activeShadowMap = depthMap;
+            if (graphics.dynamicShadows() && shadowsEnabled)
+            {
+                glActiveTexture(GL_TEXTURE3);
+                glBindTexture(GL_TEXTURE_2D, 0);   // never sample the map being written
+                glActiveTexture(GL_TEXTURE0);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, shadowFBO);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dynamicShadowFBO);
+                glBlitFramebuffer(0, 0, shadowSize, shadowSize, 0, 0, shadowSize, shadowSize,
+                                  GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+                glBindFramebuffer(GL_FRAMEBUFFER, dynamicShadowFBO);
+                glViewport(0, 0, shadowSize, shadowSize);
+                glEnable(GL_POLYGON_OFFSET_FILL);
+                glPolygonOffset(1.5f, 2.0f);
+                drawCharacters(worldLightMatrix);
+                glDisable(GL_POLYGON_OFFSET_FILL);
+                activeShadowMap = dynamicDepthMap;
+            }
+
+            // =================================
+            // HDR SCENE
+            // =================================
+
+            post.prepare(width, height, graphics);
+            post.beginScene();
+            glActiveTexture(GL_TEXTURE3);
+            glBindTexture(GL_TEXTURE_2D, activeShadowMap);
+            glActiveTexture(GL_TEXTURE4);
+            glBindTexture(GL_TEXTURE_2D, skyTexture);
+            glActiveTexture(GL_TEXTURE0);
 
             // =================================
             // RENDER HDR SKY
@@ -1159,6 +1381,10 @@ int main(int argc,char** argv)
                 1, GL_FALSE,
                 glm::value_ptr(inverseViewRotation)
             );
+            setFloat(skyShader.ID, "skyIntensity", skyIntensity);
+            setVector(skyShader.ID, "sunDirection", sunDirection);
+            setVector(skyShader.ID, "sunColor", sunColor);
+            setFloat(skyShader.ID, "sunStrength", sunStrength);
 
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, skyTexture);
@@ -1201,14 +1427,31 @@ int main(int argc,char** argv)
                 "shadowsEnabled",
                 shadowsEnabled ? 1 : 0
             );
+            setInt(shader.ID, "shadowTaps", graphics.shadowTaps());
+            setFloat(shader.ID, "shadowSoftness", graphics.shadowSoftness());
+            setInt(shader.ID, "detailTerrain", graphics.detailTerrain() ? 1 : 0);
 
-            glActiveTexture(GL_TEXTURE3);
-            glBindTexture(GL_TEXTURE_2D, depthMap);
+            // Dynamic point lights: muzzle flash first, then flickering fires.
+            {
+                std::vector<PointLight> lights;
+                if (playing && combatWeapon.kick > 0.76f)
+                    lights.push_back({camera.position + camera.front * 0.9f - glm::vec3(0, 0.2f, 0),
+                                      glm::vec3(30.0f, 17.0f, 7.0f)});
+                for (const auto& fire : particles.fireLights(static_cast<float>(currentFrame), 4))
+                    if (lights.size() < 4) lights.push_back(fire);
+                setInt(shader.ID, "pointLightCount", static_cast<int>(lights.size()));
+                for (size_t i = 0; i < lights.size(); ++i)
+                {
+                    std::string index = "[" + std::to_string(i) + "]";
+                    setVector(shader.ID, ("pointLightPosition" + index).c_str(), lights[i].position);
+                    setVector(shader.ID, ("pointLightColor" + index).c_str(), lights[i].color);
+                }
+            }
 
-            glActiveTexture(GL_TEXTURE0);
+            bindTerrainLayers();
 
             // =================================
-            // RENDER GROUND
+            // RENDER GROUND (blended terrain materials)
             // =================================
 
             setMatrix(
@@ -1227,12 +1470,15 @@ int main(int argc,char** argv)
                 materials
             );
 
+            setInt(shader.ID, "surfaceType", 1);
             ground.draw();
+            setInt(shader.ID, "surfaceType", 0);
 
             // =================================
             // RENDER HOUSES
             // =================================
 
+            if (!world.has("houses"))
             for (const auto& placement : village)
             {
                 setMatrix(
@@ -1294,6 +1540,7 @@ int main(int argc,char** argv)
             );
 
             scenery.draw(shader.ID, materials);
+            bindTerrainLayers();
             world.draw(shader.ID);
 
             world.drawWater(
@@ -1301,16 +1548,23 @@ int main(int argc,char** argv)
                 static_cast<float>(glfwGetTime())
             );
 
+            // Animated soldiers, lit inside the HDR scene.
+            glActiveTexture(GL_TEXTURE3);
+            glBindTexture(GL_TEXTURE_2D, activeShadowMap);
+            glActiveTexture(GL_TEXTURE0);
+            drawCharacters(projection*view);
+
+            // =================================
+            // PARTICLES, THEN POST-PROCESSING
+            // =================================
+
+            post.resolveScene();
+            particles.update(gameDt > 0 ? gameDt : deltaTime, camera.position, static_cast<float>(currentFrame));
+            particles.draw(view, projection, post.depthCopy(), glm::vec2(width, height),
+                           sunDirection, sunColor * sunStrength, static_cast<float>(currentFrame));
+            post.finish(projection, exposure, 0.0f);
+
             // Camera-space weapon pass, after the complete world scene.
-            if(!multiplayer && menu.screen!=Screen::Main && menu.screen!=Screen::Join)for(const auto& enemy:enemies)
-                combatDisplay.drawEnemy(projection*view,enemy.center,enemy.target,enemy.yaw,enemy.pose);
-            if(lan.connected()){
-                const auto& other=lan.remote();
-                float height=other.eyeHeight+.1f;
-                glm::vec3 center=lan.remoteEye+glm::vec3(0,height*.5f-other.eyeHeight,0);
-                combat::Target body;body.health=other.life.health;
-                combatDisplay.drawEnemy(projection*view,center,body,glm::radians(90.f-lan.remoteYaw),remotePose,height);
-            }
             if(playing && playerLife.alive()){
                 auto model=weaponPose.transform(combatWeapon.kick,combatWeapon.reloadPose());
                 firstPersonWeapon.draw(width,height,model);
@@ -1322,7 +1576,11 @@ int main(int argc,char** argv)
             if(menu.screen==Screen::Scores || (playing && glfwGetKey(window,GLFW_KEY_TAB)==GLFW_PRESS))
                 menu.scores(overlay,lan,kills,playerLife.deaths,multiplayer);
             if(multiplayer && !lan.connected() && playing)overlay.centered(38,lan.status,2,glm::vec4(1,.86f,.55f,1));
+            if(menu.debug && playing)
+                overlay.text(12,12,"PRESET "+graphics.name()+"  PARTICLES "+std::to_string(particles.liveCount()),1.3f,glm::vec4(1,.9f,.6f,1));
             overlay.flush();
+            if(tour.active() && tour.frameDone(width,height,deltaTime))
+                glfwSetWindowShouldClose(window,true);
             glfwSwapBuffers(window);
         }
 
@@ -1345,6 +1603,8 @@ int main(int argc,char** argv)
         glDeleteFramebuffers(1, &shadowFBO);
 
         glDeleteTextures(1, &depthMap);
+        glDeleteFramebuffers(1, &dynamicShadowFBO);
+        glDeleteTextures(1, &dynamicDepthMap);
         glDeleteTextures(1, &skyTexture);
 
         for (const auto& material : materials)

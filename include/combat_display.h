@@ -10,6 +10,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <iostream>
 #include <stdexcept>
+#include <cmath>
 
 class CombatDisplay {
     SoldierModel soldier; // TASK_34_ENEMY
@@ -59,7 +60,7 @@ class CombatDisplay {
     void bind(){glUseProgram(program);glBindVertexArray(vao);glDisable(GL_CULL_FACE);glDisable(GL_BLEND);}
 public:
     CombatDisplay()=default; CombatDisplay(const CombatDisplay&)=delete;
-    ~CombatDisplay(){if(glfwGetCurrentContext()){if(program)glDeleteProgram(program);if(vao)glDeleteVertexArrays(1,&vao);if(vbo)glDeleteBuffers(1,&vbo);}}
+    ~CombatDisplay(){if(glfwGetCurrentContext()){if(flashProgram)glDeleteProgram(flashProgram);if(flashVAO)glDeleteVertexArrays(1,&flashVAO);if(program)glDeleteProgram(program);if(vao)glDeleteVertexArrays(1,&vao);if(vbo)glDeleteBuffers(1,&vbo);}}
     void drawEnemy(const glm::mat4& vp,glm::vec3 center,const combat::Target& target,float yaw,const SoldierPose& pose,float height=1.8f){
         State saved;init();bind();glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LESS);
         auto world=glm::rotate(glm::translate(glm::mat4(1),center),yaw,glm::vec3(0,1,0));
@@ -96,12 +97,42 @@ public:
         glm::mat4 socket(1);
         soldier.draw(projection,model,{SoldierAction::Aim},false,socket,true);
     }
+    // HD remaster: muzzle flash as a procedural star-burst billboard.
+    // The muzzle point is projected to the screen and a quad is drawn there
+    // with additive blending (light adds to what is behind it).
+    GLuint flashProgram=0,flashVAO=0;
+    void initFlash(){
+        if(flashProgram)return;
+        const char* vs="#version 330 core\nuniform vec2 center,halfSize;out vec2 corner;\n"
+            "void main(){vec2 c[6]=vec2[6](vec2(-1,-1),vec2(1,-1),vec2(1,1),vec2(-1,-1),vec2(1,1),vec2(-1,1));\n"
+            "corner=c[gl_VertexID];gl_Position=vec4(center+corner*halfSize,0.0,1.0);}";
+        const char* fs="#version 330 core\nin vec2 corner;uniform float seed,strength;out vec4 frag;\n"
+            "void main(){float r=length(corner);float a=atan(corner.y,corner.x);\n"
+            // Five uneven spikes plus a hot core, randomised every shot.
+            "float spikes=pow(max(cos(a*2.5+seed*6.28),0.0),8.0)*(0.6+0.4*sin(a*7.0+seed*20.0));\n"
+            "float shape=smoothstep(1.0,0.0,r/(0.35+0.65*spikes))+smoothstep(0.35,0.0,r);\n"
+            "vec3 col=mix(vec3(1.0,0.42,0.10),vec3(1.0,0.92,0.70),smoothstep(0.5,0.0,r));\n"
+            "frag=vec4(col*shape*strength,0.0);}";
+        GLuint a=compile(GL_VERTEX_SHADER,vs),b=compile(GL_FRAGMENT_SHADER,fs);
+        flashProgram=glCreateProgram();glAttachShader(flashProgram,a);glAttachShader(flashProgram,b);glLinkProgram(flashProgram);
+        glDeleteShader(a);glDeleteShader(b);glGenVertexArrays(1,&flashVAO);
+    }
     void drawMuzzleFlash(int width,int height,const glm::mat4& model,float kick){
         if(kick<.76f || width<1 || height<1) return;
-        State saved;init();bind();glDisable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);
-        auto vp=glm::perspective(glm::radians(65.f),float(width)/height,.03f,8.f)*model;
-        box(vp,{0,.081f,-.87f},{.039f,.045f,.10f},{1.f,.72f,.29f});
-        box(vp,{0,.081f,-.91f},{.023f,.023f,.08f},{1.f,.90f,.61f});
+        State saved;initFlash();
+        glDisable(GL_DEPTH_TEST);glDepthMask(GL_FALSE);glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE);
+        auto projection=glm::perspective(glm::radians(65.f),float(width)/height,.03f,8.f);
+        glm::vec4 clip=projection*model*glm::vec4(0,.081f,-.93f,1);
+        if(clip.w<=0)return;
+        glm::vec2 center(clip.x/clip.w,clip.y/clip.w);
+        float size=.16f*glm::smoothstep(.76f,1.f,kick)+.05f;
+        glUseProgram(flashProgram);
+        glUniform2f(glGetUniformLocation(flashProgram,"center"),center.x,center.y);
+        glUniform2f(glGetUniformLocation(flashProgram,"halfSize"),size*height/float(width),size);
+        glUniform1f(glGetUniformLocation(flashProgram,"seed"),std::fmod(kick*137.f,1.f));
+        glUniform1f(glGetUniformLocation(flashProgram,"strength"),1.4f);
+        glBindVertexArray(flashVAO);glDrawArrays(GL_TRIANGLES,0,6);
+        glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     }
 
 };

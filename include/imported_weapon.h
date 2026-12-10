@@ -2,6 +2,7 @@
 // TASK_30_1_TEXTURED_VIEWMODEL
 #include <glad/gl.h>
 #include "weapon_pose.h"
+#include "scene_lighting.h"
 #ifndef GLFW_INCLUDE_NONE
 #define GLFW_INCLUDE_NONE
 #endif
@@ -65,6 +66,19 @@ public:
         glUniform1i(glGetUniformLocation(program,"baseMap"),0);
         glUniform1i(glGetUniformLocation(program,"normalMap"),1);
         glUniform1i(glGetUniformLocation(program,"materialMap"),2);
+        {   // Shared scene lighting (see scene_lighting.h).
+            const SceneLighting& light=sceneLighting();
+            glm::vec3 sunDir=light.viewSunDirection(), sunLight=light.sunColor*light.sunStrength;
+            glm::mat3 viewToWorld=glm::transpose(glm::mat3(light.view));
+            glUniform3fv(glGetUniformLocation(program,"viewSunDirection"),1,glm::value_ptr(sunDir));
+            glUniform3fv(glGetUniformLocation(program,"sunLight"),1,glm::value_ptr(sunLight));
+            glUniformMatrix3fv(glGetUniformLocation(program,"viewToWorld"),1,GL_FALSE,glm::value_ptr(viewToWorld));
+            glUniform1f(glGetUniformLocation(program,"exposure"),light.exposure);
+            glUniform1f(glGetUniformLocation(program,"ambientStrength"),light.ambientStrength);
+            glUniform1f(glGetUniformLocation(program,"skyIntensity"),light.skyIntensity);
+            glUniform1i(glGetUniformLocation(program,"skyMap"),4);
+            glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D,light.skyTexture);
+        }
         for (const auto& mesh : meshes) {
             const auto& mat = materials.at(mesh.material);
             glUniform3fv(glGetUniformLocation(program,"baseFactor"),1,glm::value_ptr(mat.color));
@@ -175,6 +189,15 @@ uniform sampler2D baseMap,normalMap,materialMap;
 uniform vec3 baseFactor;
 uniform float roughFactor,metalFactor;
 uniform bool hasNormal,hasMaterial;
+uniform vec3 viewSunDirection,sunLight;
+uniform mat3 viewToWorld;
+uniform float exposure,ambientStrength,skyIntensity;
+uniform sampler2D skyMap;
+vec3 skySample(vec3 d,float lod){
+    d.y=max(d.y,0.02); d=normalize(d);
+    vec2 uv=vec2(atan(d.z,d.x)/6.2831853+0.5, asin(d.y)/3.1415927+0.5);
+    return textureLod(skyMap,uv,lod).rgb*skyIntensity;
+}
 void main(){
     vec4 sampleColor=texture(baseMap,UV);
     vec3 n=normalize(N), dx=dFdx(P), dy=dFdy(P);
@@ -191,17 +214,29 @@ void main(){
     float rough=roughFactor, metal=metalFactor;
     if(hasMaterial){vec3 packedMap=texture(materialMap,UV).rgb; rough*=packedMap.g; metal*=packedMap.b;}
     rough=clamp(rough,0.30,1.0); metal=clamp(metal,0.0,1.0);
-    vec3 l=normalize(vec3(-0.5,0.85,0.4)), v=normalize(-P), h=normalize(l+v);
-    float nl=max(dot(n,l),0.0), nv=max(dot(n,v),0.0), nh=max(dot(n,h),0.0);
+    // HD remaster: the rifle is lit by the real sun direction (moved into
+    // view space) and reflects the HDR sky, so metal and wood match the world.
+    vec3 l=normalize(viewSunDirection), v=normalize(-P), h=normalize(l+v);
+    float nl=max(dot(n,l),0.0), nv=max(dot(n,v),0.001), nh=max(dot(n,h),0.0);
     float a=rough*rough,a2=a*a,d=nh*nh*(a2-1.0)+1.0;
     float D=a2/max(3.141593*d*d,0.00001);
     float k=(rough+1.0)*(rough+1.0)/8.0;
     float G=(nv/max(nv*(1.0-k)+k,0.001))*(nl/max(nl*(1.0-k)+k,0.001));
     vec3 f0=mix(vec3(0.04),c,metal), F=f0+(1.0-f0)*pow(1.0-max(dot(h,v),0.0),5.0);
     vec3 spec=D*G*F/max(4.0*nv*nl,0.001);
-    vec3 lit=c*(0.36+0.16*max(n.y,0.0))+(c*(1.0-F)*(1.0-metal)/3.141593+spec)*nl*2.7;
-    lit=lit/(1.0+0.32*lit);
-    FragColor=vec4(pow(clamp(lit,0.0,1.0),vec3(1.0/2.2)),1.0);
+    vec3 direct=(c*(1.0-F)*(1.0-metal)/3.141593+spec)*nl*sunLight*3.141593;
+    // Environment: world-space normal and reflection sample the sky panorama.
+    vec3 worldN=normalize(viewToWorld*n);
+    vec3 worldR=normalize(viewToWorld*reflect(-v,n));
+    vec3 env=skySample(worldR, rough*7.0);
+    vec3 irradiance=mix(vec3(0.30,0.26,0.21)*sunLight, skySample(worldN,7.5), smoothstep(-0.6,0.6,worldN.y));
+    float fres=pow(1.0-nv,5.0);
+    vec3 envSpec=env*(f0+(max(vec3(1.0-rough),f0)-f0)*fres)*(1.0-rough*0.6);
+    vec3 lit=direct+(c*(1.0-metal)*irradiance+envSpec)*ambientStrength;
+    // Same filmic (ACES) curve and exposure as the world post-process.
+    lit*=exposure;
+    lit=clamp((lit*(2.51*lit+0.03))/(lit*(2.43*lit+0.59)+0.14),0.0,1.0);
+    FragColor=vec4(pow(lit,vec3(1.0/2.2)),1.0);
 }
 )GLSL";
         GLuint a=compile(GL_VERTEX_SHADER,vs),b=0;

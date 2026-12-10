@@ -3,6 +3,7 @@
 #include "water_config.h"
 #include "world_scale.h"
 #include "texture.h"
+#include "terrain_height.h"
 #include <glad/gl.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -33,7 +34,9 @@ namespace {
 namespace fs = std::filesystem;
 std::set<std::string> active;
 struct Mesh { GLuint vao=0, vbo=0, ebo=0; GLsizei count=0; unsigned material=0; };
-struct Surface { MaterialMaps maps{}; glm::vec3 tint{1}; bool cutout=false; };
+// whiteKey: foliage decals painted on a white background (no alpha channel);
+// the shader discards near-white pixels so only the leaves remain.
+struct Surface { MaterialMaps maps{}; glm::vec3 tint{1}; bool cutout=false; bool whiteKey=false; };
 
 // Uses the same bottom-left image convention as the existing texture loader.
 struct Pixels { int w=1,h=1; std::vector<unsigned char> rgba; };
@@ -112,19 +115,35 @@ public:
         const bool requiredTexture = channel < 0 && (opaque || fallback.rgba[0] == 255);
         Pixels p = std::move(fallback);
         if(found) { try {p=decode(scene,base,name);} catch(const std::exception& e){if(requiredTexture) throw; std::cerr<<e.what()<<"; using fallback map\n";} }
-        if(opaque) for(size_t i=3;i<p.rgba.size();i+=4) p.rgba[i]=255;
+        // HD remaster: decals such as ivy store a clean cut-out mask in alpha
+        // even when the material says OPAQUE. Keep alpha only when it is a
+        // genuine mask (mostly fully clear or fully solid, with real holes);
+        // otherwise force it opaque as before.
+        if(opaque) {
+            size_t clear=0,binary=0,count=p.rgba.size()/4;
+            for(size_t i=3;i<p.rgba.size();i+=4){unsigned char a=p.rgba[i]; clear+=a<20; binary+=(a<20||a>235);}
+            bool mask=found && count>64 && clear>count/25 && binary>count*9/10;
+            if(mask) std::cout<<"Alpha mask kept: "<<name.C_Str()<<'\n';
+            else for(size_t i=3;i<p.rgba.size();i+=4) p.rgba[i]=255;
+        }
         cap(p,limit); GLuint id=upload(p,channel);textures.emplace(key,id);return id;
     }
     void load(const fs::path& path,int limit) {
         Assimp::Importer importer;
         const aiScene* scene=importer.ReadFile(path.string(),aiProcess_Triangulate|aiProcess_JoinIdenticalVertices|aiProcess_GenSmoothNormals|aiProcess_PreTransformVertices|aiProcess_ValidateDataStructure);
         if(!scene || !scene->mNumMeshes) throw std::runtime_error(importer.GetErrorString());
+        // VRAM budget: models with only a few texture atlases keep 4K detail;
+        // models with many maps (27 in the WW2 house) are capped at 2K so the
+        // whole village fits in a 4 GB laptop GPU.
+        if(scene->mNumTextures>0 && scene->mNumTextures<=4) limit=std::max(limit,4096);
         surfaces.resize(scene->mNumMaterials);
         std::set<unsigned> used; for(unsigned i=0;i<scene->mNumMeshes;++i)used.insert(scene->mMeshes[i]->mMaterialIndex);
         for(unsigned i:used) {
             const aiMaterial* mat=scene->mMaterials[i]; auto& s=surfaces[i];
             aiString mode; mat->Get("$mat.gltf.alphaMode",0,0,mode);
             s.cutout=std::string(mode.C_Str())=="MASK"||std::string(mode.C_Str())=="BLEND";
+            const std::string materialName=mat->GetName().C_Str();
+            s.whiteKey=materialName.rfind("List_",0)==0;   // ivy leaves in the old French house
             aiColor4D color(1,1,1,1); if(mat->Get(AI_MATKEY_BASE_COLOR,color)!=AI_SUCCESS)mat->Get(AI_MATKEY_COLOR_DIFFUSE,color);
             s.tint=glm::pow(glm::max(glm::vec3(color.r,color.g,color.b),glm::vec3(0)),glm::vec3(1.0f/2.2f));
             float rough=.8f;mat->Get(AI_MATKEY_ROUGHNESS_FACTOR,rough);
@@ -208,6 +227,7 @@ public:
 
         glUniform3fv(glGetUniformLocation(shader,"tint")
     ,1,glm::value_ptr(s.tint));
+        glUniform1i(glGetUniformLocation(shader,"whiteKeyCutout"),s.whiteKey);
                 // One material per call avoids ambiguity for shared diffuse IDs.
                 bindMaterialMaps(shader,s.maps.diffuse,std::vector<MaterialMaps>{s.maps});}
             glBindVertexArray(m.vao);glDrawElements(GL_TRIANGLES,m.count,GL_UNSIGNED_INT,nullptr);
@@ -220,13 +240,17 @@ public:
             glGetUniformLocation(shader,"alphaCutout"),0
         );
     else
+    {
         glUniform1i(
             glGetUniformLocation(shader,"useVertexNormals"),0
         );
+        glUniform1i(glGetUniformLocation(shader,"whiteKeyCutout"),0);
+    }
     
     }
 };
-struct Placement { std::string key; glm::vec3 pos; float yaw; glm::vec3 target; };
+// collide = false for scenery outside the playable area (no collision cost).
+struct Placement { std::string key; glm::vec3 pos; float yaw; glm::vec3 target; bool collide = true; };
 }
 
 struct WorldModels::Impl {
@@ -299,11 +323,11 @@ bool importedWorldHas(const std::string& key){return active.count(key)!=0;}
 bool WorldModels::has(const std::string& key)const{return importedWorldHas(key);}
 WorldModels::WorldModels():impl(std::make_unique<Impl>()) {
     active.clear();
-    for(const char* key:{"house_ww2","house_old","church","fountain","rubble","crate","barrels","opel_truck","willys_jeep","sandbag_cover"}){
+    for(const char* key:{"house_ww2","house_old","church","fountain","rubble","crate","barrels","opel_truck","willys_jeep","sandbag_cover","villa_ruin","forest_ruin","rubble_photo"}){
         fs::path dir=fs::path("assets/models/world")/key;
         std::ifstream in(dir/"model.path");std::string relative;std::getline(in,relative);
         if(relative.empty())continue;
-        try {auto model=std::make_unique<Model>(); model->load(dir/relative,4096);impl->models.emplace(key,std::move(model));active.insert(key);}
+        try {auto model=std::make_unique<Model>(); model->load(dir/relative,2048);impl->models.emplace(key,std::move(model));active.insert(key);}
         catch(const std::exception& e){std::cerr<<"World model skipped ("<<key<<"): "<<e.what()<<'\n';}
     }
     auto add=[&](std::string key,glm::vec3 p,float yaw,glm::vec3 size){if(has(key))impl->placements.push_back({key,p,yaw,size});};
@@ -343,6 +367,14 @@ WorldModels::WorldModels():impl(std::make_unique<Impl>()) {
 
                 bool damaged =
                     (i + (side > 0)) % 2 == 0;
+
+                // HD remaster: the north-east plot is now the ruined quarter,
+                // a decimated photogrammetry villa ruin (see asset_pipeline/).
+                if (side > 0 && i == 0 && has("villa_ruin"))
+                {
+                    add("villa_ruin", {x, 0, z}, -90.0f, {9.6f, 8.5f, 9.6f});
+                    continue;
+                }
 
                 house(
                     {x, 0, z},
@@ -445,6 +477,36 @@ WorldModels::WorldModels():impl(std::make_unique<Impl>()) {
     add("sandbag_cover", {-2.37f,0,11.0f}, 0, glm::vec3(1.3f,0.594f,0.653f)/WORLD_SCALE);
     add("sandbag_cover", {2.37f,0,-10.0f}, 0, glm::vec3(1.3f,0.594f,0.653f)/WORLD_SCALE);
     add("sandbag_cover", {3.63f,0,-10.0f}, 0, glm::vec3(1.3f,0.594f,0.653f)/WORLD_SCALE);
+    // =========================================================
+    // HD REMASTER: RUINED QUARTER, RUBBLE AND DISTANT SKYLINE
+    // =========================================================
+
+    // Photoscanned rubble heaps around the ruin and along the streets.
+    add("rubble_photo", {15.2f, 0, -12.6f}, 40, {3.1f, 1.0f, 3.1f});
+    add("rubble_photo", {13.6f, 0, -22.4f}, 160, {2.7f, 0.85f, 2.7f});
+    add("rubble_photo", {-15.8f, 0, 16.2f}, 200, {2.6f, 0.85f, 2.6f});
+    add("rubble_photo", {8.6f, 0, -23.0f}, 110, {2.4f, 0.8f, 2.4f});
+
+    // Background buildings beyond the village wall: they sit on the hills
+    // (countrysideHeight) and have no colliders because nobody can reach them.
+    auto background = [&](std::string key, float x, float z, float yaw, glm::vec3 size)
+    {
+        if (!has(key)) return;
+        float y = countrysideHeight(x, z) - 0.35f;
+        impl->placements.push_back({key, {x, y, z}, yaw, size, false});
+    };
+    background("forest_ruin", 37.0f, -31.0f, 28.0f, {20.0f, 7.5f, 10.0f});
+    background("house_ww2", -46.0f, -12.0f, 90.0f, {9.2f, 10.0f, 8.0f});
+    background("house_old", -47.0f, 11.0f, 84.0f, {9.6f, 9.5f, 8.4f});
+    background("house_old", 46.0f, -4.0f, -92.0f, {9.4f, 9.6f, 8.2f});
+    background("house_ww2", 45.0f, 17.0f, -86.0f, {9.0f, 10.0f, 8.0f});
+    background("house_old", -13.0f, 47.0f, 182.0f, {9.8f, 9.6f, 8.6f});
+    background("house_ww2", 15.0f, 46.0f, 176.0f, {9.2f, 10.0f, 8.0f});
+    background("house_old", -9.0f, -48.0f, 4.0f, {9.0f, 9.0f, 8.0f});
+    background("house_ww2", 13.0f, -47.0f, -3.0f, {9.4f, 10.0f, 8.2f});
+    background("forest_ruin", -38.0f, -38.0f, 135.0f, {16.0f, 6.0f, 8.0f});
+    background("house_old", 39.0f, 39.0f, -135.0f, {9.4f, 9.4f, 8.2f});
+
     if (has("fountain"))
         impl->createWater();
 
@@ -540,6 +602,9 @@ void WorldModels::addColliders(
 
     for (const auto& placement : impl->placements)
     {
+        if (!placement.collide)
+            continue;
+
         const auto& model =
             *impl->models.at(placement.key);
 
@@ -556,6 +621,7 @@ void WorldModels::addColliders(
             placement.key == "house_ww2" ||
             placement.key == "house_old" ||
             placement.key == "church" ||
+            placement.key == "villa_ruin" ||
             placement.key == "rubble" ||
             placement.key == "barrels";
 

@@ -10,6 +10,7 @@
     #include <stb_image.h>
 #endif
 
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -217,7 +218,7 @@ unsigned int loadTexture(const char* path)
 
     return textureID;
 }
-unsigned int loadHDRTexture(const char* path)
+unsigned int loadHDRTexture(const char* path, float* sunDirection)
 {
     int width, height, channels;
 
@@ -237,6 +238,45 @@ unsigned int loadHDRTexture(const char* path)
         throw std::runtime_error(
             std::string("Failed to load HDR: ") + path
         );
+    }
+
+    // Find the sun first (before clamping): the brightest pixel above the horizon.
+    if (sunDirection)
+    {
+        float brightest = 0.0f;
+        int bestX = 0, bestY = 0;
+        for (int y = height / 2; y < height; ++y)
+        {
+            for (int x = 0; x < width; ++x)
+            {
+                const float* p = data + (static_cast<size_t>(y) * width + x) * 3;
+                float luminance = 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2];
+                if (luminance > brightest) { brightest = luminance; bestX = x; bestY = y; }
+            }
+        }
+        // Inverse of the panorama mapping used in the shaders.
+        const float PI = 3.14159265359f;
+        float u = (bestX + 0.5f) / width, v = (bestY + 0.5f) / height;
+        float phi = (u - 0.5f) * 2.0f * PI;
+        float theta = (v - 0.5f) * PI;
+        sunDirection[0] = std::cos(theta) * std::cos(phi);
+        sunDirection[1] = std::sin(theta);
+        sunDirection[2] = std::cos(theta) * std::sin(phi);
+        std::cout << "HDR sun: luminance " << brightest << " elevation "
+                  << theta * 180.0f / PI << " deg\n";
+    }
+
+    // The sun disc in a real HDR photo can be brighter than a 16-bit float
+    // can store (max 65504), which would become "infinity" and poison the
+    // blurred mipmaps. The sun's energy is already provided by the direct
+    // light, so clamp each pixel's brightness (keeping its colour).
+    const float MAX_SKY_LUMINANCE = 40.0f;
+    for (size_t i = 0; i < static_cast<size_t>(width) * height; ++i)
+    {
+        float* p = data + i * 3;
+        float luminance = 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2];
+        if (luminance > MAX_SKY_LUMINANCE)
+            for (int c = 0; c < 3; ++c) p[c] *= MAX_SKY_LUMINANCE / luminance;
     }
 
     unsigned int textureID;
@@ -268,10 +308,14 @@ unsigned int loadHDRTexture(const char* path)
         GL_CLAMP_TO_EDGE
     );
 
+    // Mipmaps: each level is a blurrier sky. Shaders read high levels as
+    // cheap pre-filtered diffuse and rough-specular environment lighting.
+    glGenerateMipmap(GL_TEXTURE_2D);
+
     glTexParameteri(
         GL_TEXTURE_2D,
         GL_TEXTURE_MIN_FILTER,
-        GL_LINEAR
+        GL_LINEAR_MIPMAP_LINEAR
     );
 
     glTexParameteri(
@@ -306,6 +350,7 @@ void bindMaterialMaps(
 {
     unsigned int normal = 0;
     unsigned int roughness = 0;
+    bool packedARM = false;
 
     // Find maps belonging to the diffuse texture
     for (const MaterialMaps& material : materials)
@@ -314,6 +359,7 @@ void bindMaterialMaps(
         {
             normal = material.normal;
             roughness = material.roughness;
+            packedARM = material.packedARM;
             break;
         }
     }
@@ -337,6 +383,11 @@ void bindMaterialMaps(
             shaderID, "hasMaterialMaps"
         ),
         hasMaps
+    );
+
+    glUniform1i(
+        glGetUniformLocation(shaderID, "packedARM"),
+        packedARM
     );
 
     // Diffuse texture: unit 0

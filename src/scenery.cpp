@@ -1,5 +1,6 @@
 #include "scenery.h"
 #include "maple_model.h"
+#include "terrain_height.h"
 
 #include <glm/gtc/type_ptr.hpp>
 #include <cmath>
@@ -120,20 +121,7 @@ Scenery::Scenery(
 
     auto terrainHeight = [](float x, float z)
     {
-        float distance = std::max(std::abs(x), std::abs(z));
-
-        float blend = std::clamp(
-            (distance - 28.0f) / 22.0f,
-            0.0f, 1.0f
-        );
-
-        float hills =
-            1.3f +
-            1.4f * std::sin(x * 0.085f) +
-            1.2f * std::cos(z * 0.095f) +
-            0.6f * std::sin((x + z) * 0.13f);
-
-        return -0.025f + blend * hills;
+        return countrysideHeight(x, z);
     };
 
     // =========================================
@@ -399,6 +387,9 @@ Scenery::Scenery(
         part.texture = batch.texture;
         part.tint = batch.tint;
         part.castsShadow = batch.castsShadow;
+        // Ground tiles are shaded by the blended terrain material system.
+        part.terrain = (batch.texture == cobble || batch.texture == grass) &&
+                       !batch.castsShadow;
         part.first = static_cast<int>(vertices.size() / 5);
         part.count = static_cast<int>(batch.vertices.size() / 5);
 
@@ -459,6 +450,7 @@ void Scenery::draw(
         );
 
         bindMaterialMaps(shaderID, part.texture, materials);
+        glUniform1i(glGetUniformLocation(shaderID, "surfaceType"), part.terrain ? 1 : 0);
 
         glDrawArrays(
             GL_TRIANGLES,
@@ -467,6 +459,7 @@ void Scenery::draw(
         );
     }
 
+    glUniform1i(glGetUniformLocation(shaderID, "surfaceType"), 0);
     glBindVertexArray(0);
 }
 

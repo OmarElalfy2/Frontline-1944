@@ -25,7 +25,9 @@ std::vector<std::string> GameMenu::rows() const{
     case Screen::Main:return {"SINGLE PLAYER","HOST LAN GAME","JOIN LAN GAME","SETTINGS","EXIT GAME"};
     case Screen::Pause:return {"RESUME","SCOREBOARD","SETTINGS","MAIN MENU","EXIT GAME"};
     case Screen::Settings:return {"VOLUME   "+std::to_string(int(std::round(volume*100))),
-        "ENEMIES   "+std::to_string(enemyCount),"GRAPHICS DEBUG   "+std::string(debug?"ON":"OFF"),"BACK"};
+        "ENEMIES   "+std::to_string(enemyCount),
+        "GRAPHICS   "+std::string(graphicsQuality==0?"LOW":graphicsQuality==1?"HIGH":"ULTRA"),
+        "GRAPHICS DEBUG   "+std::string(debug?"ON":"OFF"),"BACK"};
     case Screen::Join:return {"CONNECT","BACK"};
     case Screen::Scores:return {"BACK"};
     default:return {};
@@ -68,8 +70,9 @@ MenuCommand GameMenu::input(GLFWwindow* w,const FieldHud& hud){
         if(clicked && hover && mouse.x<left+rowWidth*.5f)step=-1;
         if((less||more||activate) && selected==0)volume=std::clamp(volume+.1f*step,0.f,1.f);
         if((less||more||activate) && selected==1)enemyCount=std::clamp(enemyCount+step,1,8);
-        if((less||more||activate) && selected==2)debug=!debug;
-        if(activate && selected==3)show(parent);
+        if((less||more||activate) && selected==2)graphicsQuality=(graphicsQuality+(step<0?2:1))%3;
+        if((less||more||activate) && selected==3)debug=!debug;
+        if(activate && selected==4)show(parent);
         return MenuCommand::None;
     }
     if(!activate)return MenuCommand::None;
@@ -100,7 +103,7 @@ void GameMenu::draw(FieldHud& h) const{
     if(screen==Screen::Join)title="JOIN LAN";
     if(screen==Screen::Scores)title="SCOREBOARD";
     h.text(left,78,title,4.6f,paper);
-    if(screen==Screen::Main)h.text(left,124,"1944",4.6f,brass);
+    if(screen==Screen::Main){h.text(left,124,"1944",4.6f,brass);h.text(left+150,138,"HD REMASTERED",1.45f,paper);}
     if(screen==Screen::Join){
         h.text(left,155,"HOST IPV4 ADDRESS",1.5f,brass);
         h.rect(left,178,rowWidth,38,{.21f,.25f,.20f,1});

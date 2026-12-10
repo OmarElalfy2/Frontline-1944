@@ -1,4 +1,5 @@
 #include "soldier_model.h"
+#include "scene_lighting.h"
 #include "shader.h"
 #include <assimp/Importer.hpp>
 #include <assimp/postprocess.h>
@@ -166,6 +167,23 @@ bool SoldierModel::draw(const glm::mat4& vp,const glm::mat4& world,const Soldier
         glUniform1i(glGetUniformLocation(program,"atlas"),0);
         glUniform1i(glGetUniformLocation(program,"textured"),texture!=0);
         glUniform1i(glGetUniformLocation(program,"hit"),hit);
+        // HD remaster: world soldiers share the scene's sun, sky and shadow map.
+        const SceneLighting& light=sceneLighting();
+        auto vec3Uniform=[&](const char* name,glm::vec3 v){glUniform3fv(glGetUniformLocation(program,name),1,glm::value_ptr(v));};
+        auto floatUniform=[&](const char* name,float v){glUniform1f(glGetUniformLocation(program,name),v);};
+        glUniform1i(glGetUniformLocation(program,"hdrOutput"),!handsOnly);
+        glUniform1i(glGetUniformLocation(program,"shadowsEnabled"),light.shadowsEnabled);
+        glUniform1i(glGetUniformLocation(program,"shadowMap"),3);
+        glUniform1i(glGetUniformLocation(program,"skyTexture"),4);
+        vec3Uniform("sunDirection",light.sunDirection);
+        vec3Uniform("sunColor",light.sunColor);
+        vec3Uniform("cameraPosition",light.cameraPosition);
+        vec3Uniform("viewSunDirection",light.viewSunDirection());
+        floatUniform("sunStrength",light.sunStrength);
+        floatUniform("skyIntensity",light.skyIntensity);
+        floatUniform("ambientStrength",light.ambientStrength);
+        floatUniform("exposure",light.exposure);
+        glUniformMatrix4fv(glGetUniformLocation(program,"lightSpaceMatrix"),1,GL_FALSE,glm::value_ptr(light.lightSpaceMatrix));
         glBindTexture(GL_TEXTURE_2D,texture); glBindVertexArray(vao); glDrawArrays(GL_TRIANGLES,handsOnly?count:0,handsOnly?handCount:count);
     }
     glBindTexture(GL_TEXTURE_2D,oldTexture); glActiveTexture(active);
