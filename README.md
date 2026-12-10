@@ -43,19 +43,17 @@ project discussion: [GRAPHICS_DISCUSSION_GUIDE.md](GRAPHICS_DISCUSSION_GUIDE.md)
 
 ---
 
-## 1. Get the game assets (important)
+## 1. Game assets
 
-The `assets/` folder (about 850 MB of textures, models and the HDR sky) is **not stored in Git**;
-it is listed in `.gitignore`. A fresh clone has code and shaders only. Get the assets in one of
-two ways:
+The repository includes **every asset the game loads** (about 300 MB under `assets/`): textures,
+village models, ruins, trees, the soldier, the HD M1 Garand, first-person arms and the HDR sky. A
+normal `git clone` is ready to build and run, with nothing to download separately.
 
-- **Recommended:** copy the complete `assets/` folder from a computer that already has it into the
-  repository root, so that you have `Frontline-1944/assets/...`.
-- **Regenerate the HD parts:** `asset_pipeline/prepare_hd_assets.py` downloads the CC0 textures and
-  first-person arms, and uses Blender to rebuild the processed models. The base village models,
-  soldier and trees still need to be copied as above.
-
-The game prints a clear message and uses fallbacks if an HD file is missing.
+To keep the repository small, oversized source images were reduced to the size the game uploads
+anyway: 2048 px, or 4096 px for models with few textures. The unused images embedded in the tree
+pack were removed. Raw downloads, unused texture sets and old fallback textures are not committed
+(see `.gitignore`). `asset_pipeline/` holds the scripts that produced the processed assets:
+`prepare_hd_assets.py`, `shrink_glb_textures.py` and the Blender scripts.
 
 ## 2. Windows 10/11 (MSVC + vcpkg)
 

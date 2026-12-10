@@ -71,14 +71,42 @@ __pycache__/
 *.crdownload*
 *.part
 *.pyc
-/assets/lowpolysoldier.zip
-/assets/lowpolysoldier/
 /build/
 /.cache/
 
-# Local game assets
-/assets/**
-!/assets/README.md
-!/assets/animations/
-!/assets/animations/soldier-motion.glb
 # Generated files
+
+
+# Game assets: only the files the game actually loads are tracked.
+# Everything else in assets/ (raw downloads, unused texture sets,
+# fallback textures, archives) stays local.
+/assets/**
+!/assets/**/
+!/assets/README.md
+!/assets/animations/soldier-motion.glb
+!/assets/lowpolysoldier/LowpolySoldier/LowpolySoldier.fbx
+!/assets/lowpolysoldier/LowpolySoldier/LowpolySoldier_Texture.png
+!/assets/skybox/sky.hdr
+!/assets/textures/maple_bark.png
+!/assets/textures/maple_bark_normal.png
+!/assets/textures/maple_bark_roughness.png
+!/assets/textures/maple_leaf.png
+!/assets/textures/maple_leaf_normal.png
+!/assets/textures/maple_leaf_roughness.png
+!/assets/textures/hd/cobblestone/*.jpg
+!/assets/textures/hd/stone_wall/*.jpg
+!/assets/textures/hd/roof_tiles/*.jpg
+!/assets/textures/hd/plaster_damaged/*.jpg
+!/assets/textures/hd/planks/*.jpg
+!/assets/textures/hd/grass_rock/*.jpg
+!/assets/textures/hd/dirt/*.jpg
+!/assets/textures/hd/brick_gravel/*.jpg
+!/assets/models/vegetation/maple/maple_pack.glb
+!/assets/models/world/*/model.path
+!/assets/models/world/*/model.glb
+!/assets/models/world/*/*.gltf
+!/assets/models/world/*/*.bin
+!/assets/models/world/*/textures/*.jpg
+!/assets/models/weapons/m1_garand_hd/m1_garand_hd.glb
+!/assets/models/weapons/m1_garand_world/model.glb
+!/assets/models/weapons/fp_arms/arms.glb
